@@ -63,7 +63,6 @@ import struct
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-import zlib
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -72,7 +71,7 @@ if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
 from gtavmenu_tools import retail_templates  # noqa: E402
-from gtavmenu_tools.asset_formats import Limits  # noqa: E402
+from gtavmenu_tools.asset_formats import Limits, read_loose_rsc7, write_loose_rsc7  # noqa: E402
 from gtavmenu_tools.ps5_texture_reader import parse_ps5_texture_dictionary  # noqa: E402
 from gtavmenu_tools.ps5_texture_writer import (  # noqa: E402
     Ps5TextureInput,
@@ -144,18 +143,11 @@ class Spec:
 
 def read_rsc7(blob: bytes, label: str) -> tuple[bytes, bytes]:
     """(16-byte RSC7 header, inflated payload) of a loose resource."""
-    if blob[:4] != b"RSC7" or len(blob) < 17:
-        raise WeaponModelError(f"{label}: not a loose RSC7 resource")
-    stream = zlib.decompressobj(-15)
-    payload = stream.decompress(blob[16:])
-    if not stream.eof or stream.unused_data:
-        raise WeaponModelError(f"{label}: payload does not raw-inflate to its end")
-    return blob[:16], payload
+    return read_loose_rsc7(blob, label, WeaponModelError)
 
 
 def write_rsc7(header: bytes, payload: bytes) -> bytes:
-    deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
-    return header + deflate.compress(payload) + deflate.flush()
+    return write_loose_rsc7(header, payload)
 
 
 def rgb565(rgb: tuple[int, int, int]) -> int:

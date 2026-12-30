@@ -1,9 +1,10 @@
 # PS4 (GTA V Legacy) plugin
 
-`gtav_menu.prx` runs the menu in GTA V Legacy on a PS4: **CUSA00411, game version 01.57**. It is a
+The PS4 plugin runs the menu in GTA V Legacy on a PS4: **CUSA00411, game version 01.57**. It is a
 plugin for **GoldHEN 2.3 or newer** and for **nexHEN PS4 v1.00**, not a payload: it needs no payload
-loader or debugger. Other title IDs and game versions are refused before the plugin touches the
-game. Open the menu with **R1 + D-pad Left**.
+loader or debugger. Each plugin file is built for one game version: before it touches the game it
+checks the game's code bytes, and it refuses any game build other than its own, whatever the title
+ID. Open the menu with **R1 + D-pad Left**.
 
 It is **experimental**. It has been tested on firmware 9.00 under GoldHEN and nexHEN PS4 v1.00:
 loading at game start, the menu, profiles, the touchpad, custom vehicle packs (including stock car
@@ -11,15 +12,17 @@ replacements), unloading and reloading in one game, and relaunches.
 
 ## Install
 
-Download `GTAVMenu-PS4-CUSA00411-v01.57-plugin.zip` from the release. Install the plugin under
-one host, and merge its entry into that host's existing `plugins.ini`: add the line under the
-`[CUSA00411]` section, or add the section if it is missing. Keep the file and its other plugins, and
-comment out (`;`) any other GTA V menu plugin in that section. The package carries both entries as
-`goldhen-plugins.ini.example` and `nexhen-plugins.ini.example`.
+Download `GTAVMenu-PS4-plugin.zip` from the release. It has one folder per game version, named
+for its title ID and version (`CUSA00411-01.57/` holds `gtav_menu.prx`); its `README.md` lists
+them. Install the plugin from the folder for your game, under one host, and merge its entry into
+that host's existing `plugins.ini`: add the line under your title's section (`[CUSA00411]`), or add
+the section if it is missing. Keep the file and its other plugins, and comment out (`;`) any other
+GTA V menu plugin in that section. The ZIP carries every title's entries as
+`goldhen-plugins.ini.example` and `nexhen-plugins.ini.example`; each folder has its own.
 
 ### GoldHEN 2.3 or newer
 
-1. Copy `gtav_menu.prx` to `/data/GoldHEN/plugins/gtav_menu.prx`.
+1. Copy `CUSA00411-01.57/gtav_menu.prx` to `/data/GoldHEN/plugins/gtav_menu.prx`.
 2. Merge this entry into the existing `/data/GoldHEN/plugins.ini`:
 
    ```ini
@@ -31,7 +34,9 @@ comment out (`;`) any other GTA V menu plugin in that section. The package carri
 
 ### nexHEN PS4 v1.00
 
-1. Copy `gtav_menu.prx` to `/data/nexHEN/plugins/gtav_menu.prx`.
+Newer nexHEN versions, such as v1.50, load plugins earlier and have not been tested with this plugin.
+
+1. Copy `CUSA00411-01.57/gtav_menu.prx` to `/data/nexHEN/plugins/gtav_menu.prx`.
 2. Merge this entry into the existing `/data/nexHEN/plugins.ini`:
 
    ```ini
@@ -44,8 +49,9 @@ comment out (`;`) any other GTA V menu plugin in that section. The package carri
 Copy the PRX from the release package. A file read back from the console over FTP is a decrypted
 copy that does not load, unless the FTP server's `SELF` mode was used; never install such a copy.
 
-To update, replace the PRX and relaunch GTA. To uninstall, remove its line from `plugins.ini` and
-delete the PRX; `/data/GTAVMenu/` holds the menu's settings, packs and logs.
+To update, replace the PRX with the one from your game version's folder and relaunch GTA. To
+uninstall, remove its line from `plugins.ini` and delete the PRX; `/data/GTAVMenu/` holds the
+menu's settings, packs and logs.
 
 ## At launch
 

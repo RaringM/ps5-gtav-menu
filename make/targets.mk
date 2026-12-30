@@ -5,11 +5,13 @@
 # queued game-thread actions (vehicle spawn, weapons, skin) drain on the game thread.
 # Launch it with ./menu-ctl.sh cave-inject.
 
-.DEFAULT_GOAL := all
+.DEFAULT_GOAL := help
+
+include make/profiles/watch.mk
 
 .PHONY: all menu-live onionhen _onionhen onionhen-plugin-build package-onionhen \
 	etahen _etahen etahen-plugin-build package-etahen clean help FORCE require-ps5-sdk \
-	payload-loader-build deploy-payload-loader deploy-built-payload-loader package-payload _package-payload package-target \
+	payload-loader-build deploy-payload-loader deploy-built-payload-loader package-payload _package-payload \
 	feature-menu-frame-hook-playerped-build custom-map
 
 # Sources linked into the injected menu worker ELF (COMMON_SRCS comes from flags.mk,
@@ -19,6 +21,7 @@ MODULE_SRCS := \
 	src/module/custom_root.c \
 	src/module/feature_catalog.c \
 	src/module/features.cpp \
+	src/module/custom_packs.cpp \
 	src/module/frame_hook.c \
 	src/module/klog.c \
 	src/module/log_ring.c \
@@ -27,19 +30,21 @@ MODULE_SRCS := \
 	src/module/menu_controller.c \
 	src/module/menu_draw_list.c \
 	src/module/native_bridge.cpp \
+	src/module/native_bridge_render.cpp \
+	src/module/native_bridge_settings.cpp \
 	src/module/native_job_queue.c \
 	src/module/pad_input.c \
 	src/module/patch_broker.c \
 	src/module/quit_guard.c \
-	src/module/render_cycle_probe.c \
+	src/module/render_cycle_sample.c \
 	src/module/render_phase_intercept.c \
 	src/module/render_phase_thunk.S \
 	src/module/script_globals.c \
-	src/module/spawn_module_loader.c \
 	src/module/status.c \
 	$(COMMON_SRCS)
 
-# Non-TU build inputs: the feature fragments (textually #included into features.cpp),
+# Non-TU build inputs: the fragments textually #included into features.cpp, custom_packs.cpp and
+# native_bridge.cpp,
 # the menu-definition header, and the public headers. They are NOT compiled directly, but
 # the worker ELF must rebuild when any of them changes -- otherwise a fragment-only edit
 # (the common case here, since features are split across features/*.inc) silently reuses a
@@ -47,30 +52,46 @@ MODULE_SRCS := \
 # compiles $(MODULE_SRCS) explicitly (not $^) so these are never passed to the compiler.
 MODULE_DEPS := \
 	$(wildcard src/module/features/*.inc) \
+	$(wildcard src/module/native_bridge/*.inc) \
 	$(wildcard src/module/*.hpp) \
 	$(wildcard include/gtavmenu/*.h)
 
-help:
-	@echo "GTAV-Menu — common targets:"
-	@echo "  make all                       Build the selected target's production loader + worker"
-	@echo "  make menu-live                 Compatibility alias for make all"
-	@echo "  make onionhen                  Build single-file OnionHEN auto-inject plugin"
-	@echo "  make package-onionhen          Stage the OnionHEN plugin for installation"
-	@echo "  make etahen                    Build the Toolbox-managed etaHEN plugin"
-	@echo "  make package-etahen            Stage the etaHEN plugin for installation"
-	@echo "  make payload-loader-build      Build the SDK payload loader (the injector)"
-	@echo "  make feature-menu-frame-hook-playerped-build  Build the injected menu worker ELF"
-	@echo "  make deploy-payload-loader     Deploy the loader to PS5 (prospero-deploy)"
-	@echo "  make package-payload           Bundle the persistent daemon and worker"
-	@echo "  make package-target            Build all three versioned delivery packages"
-	@echo "  make universal                 Build all three deliveries with automatic title/build selection"
-	@echo "  make package-universal         Stage the universal Standalone, OnionHEN and etaHEN packages"
-	@echo "  make custom-map               Build the portable stock-prop map test package"
-	@echo "Select an exact profile with GTAV_TARGET=ppsa04264-01.005.000 (default: 01.010.002)."
-	@echo "Launch the default target with ./menu-ctl.sh cave-inject."
+# Private loader fragments are included by main.c and must relink every delivery on an edit.
+PAYLOAD_LOADER_DEPS := $(wildcard src/payload_loader/*.inc)
+
+# `make help` (the default goal) lists the public targets. Each layer appends its own section with
+# a double-colon `help::` rule: PS4 in make/ps4-plugin.mk and, in the dev tree, the development
+# targets in devtools/make/targets.mk.
+help::
+	@echo "GTAV Menu build targets"
+	@echo ""
+	@echo "Release:"
+	@echo "  make package-universal      Build and stage the Standalone, OnionHEN and etaHEN packages"
+	@echo "                              for every supported target (what a release ships)"
+	@echo "  make universal              Build the same deliveries without staging them"
+	@echo ""
+	@echo "Per target (GTAV_TARGET=<data/targets stem>, default ppsa04264-01.010.002):"
+	@echo "  make all                    Build the target's payload loader and menu worker"
+	@echo "  make package-payload        Build and stage the standalone payload package"
+	@echo "  make package-onionhen       Build and stage the OnionHEN plugin"
+	@echo "  make package-etahen         Build and stage the etaHEN plugin"
+	@echo "  make deploy-payload-loader  Send the loader to the console (PS5_HOST=<console-ip>)"
+	@echo "  make custom-map             Build the stock-prop test map package"
+	@echo "  make clean                  Remove build/ps5"
+	@echo ""
+	@echo "Generated headers:"
+	@echo "  make target-headers         Regenerate every header made from data/targets (TARGET=<stem> for one)"
+	@echo "  make target-headers-check   Fail when one of them is out of date"
 
 # Ordinary builds produce the complete supported menu. Building never deploys it.
 all: payload-loader-build feature-menu-frame-hook-playerped-build
+
+# The committed headers generated from the target manifests and their address tables.
+.PHONY: target-headers target-headers-check
+target-headers:
+	python3 -I tools/generators/target_headers.py $(if $(TARGET),--target $(TARGET))
+target-headers-check:
+	python3 -I tools/generators/target_headers.py --check $(if $(TARGET),--target $(TARGET))
 
 custom-map:
 	$(PYTHON) tools/prepare_map.py data/maps/gtavmenu-test-yard.json \
@@ -78,7 +99,7 @@ custom-map:
 
 require-ps5-sdk:
 	@test "$(PS5_TOOLCHAIN_AVAILABLE)" = "1" || { \
-		echo "error: PS5 payload SDK not found at $(PS5_PAYLOAD_SDK); set PS5_PAYLOAD_SDK to a v0.44-compatible SDK" >&2; \
+		echo "error: PS5 payload SDK not found at $(PS5_PAYLOAD_SDK); build the pinned one with tools/ci/install-ps5-sdk.sh or set PS5_PAYLOAD_SDK" >&2; \
 		exit 1; \
 	}
 	@llvm_version="$$($(PS5_PAYLOAD_SDK)/bin/prospero-llvm-config --version 2>/dev/null)"; \
@@ -103,10 +124,12 @@ require-ps5-sdk:
 
 menu-live: all
 
-BUILD_LOGIC_SHA256 := $(shell shasum -a 256 Containerfile Makefile make/config.mk make/flags.mk make/targets.mk make/profiles/$(GTAV_BUILD_PROFILE).mk tools/target_loader_config.py tools/target_build_config.py tools/gtavmenu_tools/target_profile.py tools/feature_menu_target_cflags.py | shasum -a 256 | cut -d' ' -f1)
-TARGET_MANIFEST_SHA256 := $(shell shasum -a 256 $(GTAV_TARGET_MANIFEST) 2>/dev/null | cut -d' ' -f1)
-LOADER_TARGET_CFLAGS := $(shell $(PYTHON) tools/target_loader_config.py \
-	--target-manifest $(GTAV_TARGET_MANIFEST) --cflags)
+# Recursive, so only the build-stamp recipe runs it, not every parse. tools/target_build_config.py
+# writes the target fragment (make/config.mk).
+BUILD_LOGIC_SHA256 = $(shell shasum -a 256 Containerfile Makefile make/config.mk make/flags.mk make/targets.mk make/profiles/$(GTAV_BUILD_PROFILE).mk make/profiles/watch.mk tools/target_loader_config.py tools/target_build_config.py tools/gtavmenu_tools/target_profile.py tools/feature_menu_target_cflags.py | shasum -a 256 | cut -d' ' -f1)
+TARGET_MANIFEST_SHA256 := $(GTAV_TARGET_MANIFEST_SHA256)
+# The loader's exact-target pins (tools/target_loader_config.py, through the target fragment).
+LOADER_TARGET_CFLAGS := $(GTAV_TARGET_LOADER_CFLAGS)
 LOADER_TARGET_CFLAGS += -DGTAV_PAYLOAD_BOOT_POOLS=$(BOOT_POOLS) -DGTAV_PAYLOAD_BOOT_POOLS_FORCE=$(BOOT_POOLS_FORCE) \
 	$(if $(GTAV_TARGET_BOOT_POOLS_HEADER),-DGTAV_BOOT_POOL_PROFILE_HEADER=\"$(GTAV_TARGET_BOOT_POOLS_HEADER)\")
 
@@ -120,9 +143,8 @@ $(BUILD_VERSION_HEADER): FORCE tools/write_build_version.py
 $(BUILD_PROFILE_DIR):
 	mkdir -p $@
 
-# Retired gates keep their stamp keys as constant 0 (worker_rootdir, profile_storage_mount and,
-# for one release after cleanup steps 3 and 4, the three DLC-route lanes and the loader's sandbox
-# nullfs mount) so old and new stamps compare.
+# Retired gates keep their stamp keys as constant 0 (worker_rootdir, profile_storage_mount) so old
+# and new stamps compare.
 $(BUILD_CONFIG_STAMP): FORCE tools/write_build_stamp.py tools/target_loader_config.py \
 		tools/target_build_config.py tools/gtavmenu_tools/target_profile.py \
 		$(GTAV_TARGET_MANIFEST) $(GTAV_TARGET_NATIVE_JSON) $(GTAV_TARGET_SCRIPT_JSON) \
@@ -152,11 +174,7 @@ $(BUILD_CONFIG_STAMP): FORCE tools/write_build_stamp.py tools/target_loader_conf
 		--set vehicle_preview=$(GTAV_MENU_ENABLE_VEHICLE_PREVIEW) \
 		--set custom_packs=$(GTAV_MENU_ENABLE_CUSTOM_PACKS) \
 		--set boot_pools=$(BOOT_POOLS) --set boot_pools_force=$(BOOT_POOLS_FORCE) \
-		--set custom_dlc_snapshot=0 \
-		--set custom_dlc_overlay=0 \
-		--set effective_dlclist_capture=0 \
 		--set instructional_scaleform=$(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) \
-		--set button_glyphs=$(GTAV_MENU_ENABLE_BUTTON_GLYPHS) \
 		--set worker_text=$(GTAV_MENU_ENABLE_WORKER_TEXT_OVERLAY) \
 		--set toasts=$(GTAV_MENU_ENABLE_TOASTS) \
 		--set gate_mainthread=$(FEATURE_MENU_GATE_MAINTHREAD) \
@@ -197,11 +215,9 @@ $(BUILD_CONFIG_STAMP): FORCE tools/write_build_stamp.py tools/target_loader_conf
 		--set loader_cave_alloc=$(PAYLOAD_LOADER_CAVE_ALLOC) \
 		--set loader_cave_timeout=$(PAYLOAD_LOADER_CAVE_TIMEOUT_MS) \
 		--set cave_inject=$(PAYLOAD_LOADER_CAVE_INJECT) \
-		--set classic_inject=$(PAYLOAD_LOADER_CLASSIC_INJECT) \
 		--set loader_broker=$(PAYLOAD_LOADER_INSTALL_BROKER) \
 		--set loader_phase=$(PAYLOAD_LOADER_INSTALL_RENDER_PHASE) \
 		--set loader_guard=$(PAYLOAD_LOADER_INJECT_GUARD) \
-		--set loader_custom_mount=0 \
 		--set loader_verify_version=$(PAYLOAD_LOADER_VERIFY_VERSION)
 
 # OnionHEN-managed persistent watcher for the exact target-selected injection lane. The menu
@@ -210,19 +226,13 @@ $(BUILD_CONFIG_STAMP): FORCE tools/write_build_stamp.py tools/target_loader_conf
 # with its own payload_args/kernel binding. It must never fork the managed plugin process: the SDK
 # runtime and its kernel primitive are not fork-safe on target.
 onionhen:
-	$(MAKE) GTAV_BUILD_PROFILE=production GTAV_DELIVERY=onionhen \
-		WORKER_REQUIRE_CONTEXT=1 PAYLOAD_LOADER_WAIT_FOR_GAME=1 \
-		PAYLOAD_LOADER_PERSISTENT=1 PAYLOAD_LOADER_SP_READY=1 \
-		PAYLOAD_LOADER_SP_READY_DEREF=1 PAYLOAD_LOADER_SP_READY_MODE=1 \
-		PAYLOAD_LOADER_SP_READY_ADDR=$(GTAV_TARGET_PLAYER_PED_ANCHOR) \
-		PAYLOAD_LOADER_SP_READY_DEREF_OFFSET=$(GTAV_TARGET_PLAYER_PED_OFFSET) \
-		PAYLOAD_LOADER_SP_READY_CONFIRMATIONS=3 _onionhen
+	$(MAKE) GTAV_BUILD_PROFILE=production GTAV_DELIVERY=onionhen $(WATCH_SETTINGS) _onionhen
 
 _onionhen: $(ONIONHEN_PLUGIN_ELF)
 
 onionhen-plugin-build: onionhen
 
-$(ONIONHEN_DAEMON_ELF): $(PAYLOAD_LOADER_SRCS) src/payload_loader/embedded_worker.S \
+$(ONIONHEN_DAEMON_ELF): $(PAYLOAD_LOADER_SRCS) $(PAYLOAD_LOADER_DEPS) src/payload_loader/embedded_worker.S \
 		include/gtavmenu/loader_pins_generated.h include/gtavmenu/daemon_control.h \
 		include/gtavmenu/daemon_lifecycle.h include/gtavmenu/render_phase_discovery.h \
 		$(FEATURE_MENU_FRAME_HOOK_PLAYERPED_ELF) $(BUILD_CONFIG_STAMP) $(BUILD_VERSION_HEADER) | $(ONIONHEN_OUTPUT_DIR) require-ps5-sdk
@@ -237,7 +247,6 @@ $(ONIONHEN_DAEMON_ELF): $(PAYLOAD_LOADER_SRCS) src/payload_loader/embedded_worke
 		-DGTAV_LOADER_CAVE_ALLOC=$(PAYLOAD_LOADER_CAVE_ALLOC) \
 		-DGTAV_LOADER_CAVE_TIMEOUT_MS=$(PAYLOAD_LOADER_CAVE_TIMEOUT_MS) \
 		-DGTAV_LOADER_CAVE_INJECT=$(PAYLOAD_LOADER_CAVE_INJECT) \
-		-DGTAV_LOADER_CLASSIC_INJECT=$(PAYLOAD_LOADER_CLASSIC_INJECT) \
 		-DGTAV_MENU_PAYLOAD_INJECT=1 \
 		-DGTAV_MENU_INSTALL_PATCH_BROKER=1 \
 		-DGTAV_LOADER_INSTALL_RENDER_PHASE=$(PAYLOAD_LOADER_INSTALL_RENDER_PHASE) \
@@ -290,19 +299,13 @@ package-onionhen: onionhen
 # an embedded GTAV00002 runtime, then holds a unique lease. The runtime owns injection and observes
 # lease loss as a cooperative stop request, so Toolbox shutdown exact-retires the GTA hooks.
 etahen:
-	$(MAKE) GTAV_BUILD_PROFILE=production GTAV_DELIVERY=etahen ETAHEN_RUNTIME=1 \
-		WORKER_REQUIRE_CONTEXT=1 PAYLOAD_LOADER_WAIT_FOR_GAME=1 \
-		PAYLOAD_LOADER_PERSISTENT=1 PAYLOAD_LOADER_SP_READY=1 \
-		PAYLOAD_LOADER_SP_READY_DEREF=1 PAYLOAD_LOADER_SP_READY_MODE=1 \
-		PAYLOAD_LOADER_SP_READY_ADDR=$(GTAV_TARGET_PLAYER_PED_ANCHOR) \
-		PAYLOAD_LOADER_SP_READY_DEREF_OFFSET=$(GTAV_TARGET_PLAYER_PED_OFFSET) \
-		PAYLOAD_LOADER_SP_READY_CONFIRMATIONS=3 _etahen
+	$(MAKE) GTAV_BUILD_PROFILE=production GTAV_DELIVERY=etahen ETAHEN_RUNTIME=1 $(WATCH_SETTINGS) _etahen
 
 _etahen: $(ETAHEN_PLUGIN)
 
 etahen-plugin-build: etahen
 
-$(ETAHEN_RUNTIME_ELF): $(PAYLOAD_LOADER_SRCS) src/common/supervisor_lifecycle.c \
+$(ETAHEN_RUNTIME_ELF): $(PAYLOAD_LOADER_SRCS) $(PAYLOAD_LOADER_DEPS) src/common/supervisor_lifecycle.c \
 		src/payload_loader/embedded_worker.S include/gtavmenu/loader_pins_generated.h \
 		include/gtavmenu/daemon_control.h include/gtavmenu/daemon_lifecycle.h \
 		include/gtavmenu/supervisor_lifecycle.h include/gtavmenu/render_phase_discovery.h \
@@ -318,7 +321,6 @@ $(ETAHEN_RUNTIME_ELF): $(PAYLOAD_LOADER_SRCS) src/common/supervisor_lifecycle.c 
 		-DGTAV_LOADER_CAVE_ALLOC=$(PAYLOAD_LOADER_CAVE_ALLOC) \
 		-DGTAV_LOADER_CAVE_TIMEOUT_MS=$(PAYLOAD_LOADER_CAVE_TIMEOUT_MS) \
 		-DGTAV_LOADER_CAVE_INJECT=$(PAYLOAD_LOADER_CAVE_INJECT) \
-		-DGTAV_LOADER_CLASSIC_INJECT=$(PAYLOAD_LOADER_CLASSIC_INJECT) \
 		-DGTAV_MENU_PAYLOAD_INJECT=1 \
 		-DGTAV_MENU_INSTALL_PATCH_BROKER=1 \
 		-DGTAV_LOADER_INSTALL_RENDER_PHASE=$(PAYLOAD_LOADER_INSTALL_RENDER_PHASE) \
@@ -396,7 +398,7 @@ payload-loader-build: $(PAYLOAD_LOADER_ELF)
 # Non-TU loader inputs: the pins header is a real prerequisite (a rebuilt table must
 # re-link the loader) but is textually #included via build_pin.h, never compiled, so
 # the recipe compiles $(PAYLOAD_LOADER_SRCS) explicitly (not $^).
-$(PAYLOAD_LOADER_ELF): $(PAYLOAD_LOADER_SRCS) src/payload_loader/embedded_worker.S \
+$(PAYLOAD_LOADER_ELF): $(PAYLOAD_LOADER_SRCS) $(PAYLOAD_LOADER_DEPS) src/payload_loader/embedded_worker.S \
 		$(FEATURE_MENU_FRAME_HOOK_PLAYERPED_ELF) include/gtavmenu/loader_pins_generated.h \
 		$(if $(GTAV_TARGET_BOOT_POOLS_HEADER),include/$(GTAV_TARGET_BOOT_POOLS_HEADER)) include/gtavmenu/boot_pool.h \
 		include/gtavmenu/boot_pool_stub.h \
@@ -408,14 +410,11 @@ $(PAYLOAD_LOADER_ELF): $(PAYLOAD_LOADER_SRCS) src/payload_loader/embedded_worker
 		-DGTAV_PROC_NOSTOP_STRICT=$(PAYLOAD_LOADER_NOSTOP_STRICT) \
 		-DGTAV_ELF_INJECT_VERIFY_WRITES=$(PAYLOAD_LOADER_VERIFY_WRITES) \
 		-DGTAV_SDK_HAS_PROC_COPYIO=$(GTAV_SDK_HAS_PROC_COPYIO) \
-		-DGTAV_LOADER_QUIESCE_ADDR=$(PAYLOAD_LOADER_QUIESCE_ADDR) \
-		-DGTAV_LOADER_QUIESCE_TIMEOUT_MS=$(PAYLOAD_LOADER_QUIESCE_TIMEOUT_MS) \
 		-DGTAV_LOADER_CAVE_BOOTSTRAP=$(PAYLOAD_LOADER_CAVE_BOOTSTRAP) \
 		-DGTAV_LOADER_CAVE_ADDR=$(PAYLOAD_LOADER_CAVE_ADDR) \
 		-DGTAV_LOADER_CAVE_ALLOC=$(PAYLOAD_LOADER_CAVE_ALLOC) \
 		-DGTAV_LOADER_CAVE_TIMEOUT_MS=$(PAYLOAD_LOADER_CAVE_TIMEOUT_MS) \
 		-DGTAV_LOADER_CAVE_INJECT=$(PAYLOAD_LOADER_CAVE_INJECT) \
-		-DGTAV_LOADER_CLASSIC_INJECT=$(PAYLOAD_LOADER_CLASSIC_INJECT) \
 		-DGTAV_MENU_PAYLOAD_INJECT=$(PAYLOAD_LOADER_INJECT) \
 		-DGTAV_MENU_INSTALL_PATCH_BROKER=$(PAYLOAD_LOADER_INSTALL_BROKER) \
 		-DGTAV_LOADER_INSTALL_RENDER_PHASE=$(PAYLOAD_LOADER_INSTALL_RENDER_PHASE) \
@@ -464,13 +463,7 @@ deploy-built-payload-loader: | require-ps5-sdk
 # The release daemon uses the same readiness and lifecycle gates as watch --persist. Re-enter make
 # so these settings apply to both ELF builds and their build-config stamp even after a plain `all`.
 package-payload:
-	$(MAKE) GTAV_BUILD_PROFILE=production GTAV_DELIVERY=standalone \
-		WORKER_REQUIRE_CONTEXT=1 PAYLOAD_LOADER_WAIT_FOR_GAME=1 \
-		PAYLOAD_LOADER_PERSISTENT=1 PAYLOAD_LOADER_SP_READY=1 \
-		PAYLOAD_LOADER_SP_READY_DEREF=1 PAYLOAD_LOADER_SP_READY_MODE=1 \
-		PAYLOAD_LOADER_SP_READY_ADDR=$(GTAV_TARGET_PLAYER_PED_ANCHOR) \
-		PAYLOAD_LOADER_SP_READY_DEREF_OFFSET=$(GTAV_TARGET_PLAYER_PED_OFFSET) \
-		PAYLOAD_LOADER_SP_READY_CONFIRMATIONS=3 _package-payload
+	$(MAKE) GTAV_BUILD_PROFILE=production GTAV_DELIVERY=standalone $(WATCH_SETTINGS) _package-payload
 
 _package-payload: all
 	$(PYTHON) tools/package_payload.py --loader $(PAYLOAD_LOADER_ELF) \
@@ -483,7 +476,8 @@ _package-payload: all
 # context, so queued game-thread actions (vehicle spawn, weapons, skin) drain with
 # no input. The loader writes the prologue jump via kernel R/W and installs the
 # in-ELF patch broker. The per-target hook bytes come from data/targets/*.json via
-# tools/feature_menu_target_cflags.py and are guarded by the target-manifest tests.
+# tools/feature_menu_target_cflags.py (in the target fragment) and are guarded by the target-manifest
+# tests.
 $(FEATURE_MENU_FRAME_HOOK_PLAYERPED_ELF): $(MODULE_SRCS) $(MODULE_DEPS) $(BUILD_CONFIG_STAMP) | $(BUILD_PROFILE_DIR) require-ps5-sdk
 	@# A script-global target mismatch is a blind write, so exact identity is a build gate.
 	@if [ "$(SCRIPT_GLOBALS)" = "1" ]; then \
@@ -501,7 +495,6 @@ $(FEATURE_MENU_FRAME_HOOK_PLAYERPED_ELF): $(MODULE_SRCS) $(MODULE_DEPS) $(BUILD_
 		-DGTAV_FRAME_HOOK_REQUIRE_CONTEXT_FOR_JOBS=$(FRAME_HOOK_REQUIRE_CONTEXT) \
 		-DGTAV_FRAME_HOOK_SELF_START_WORKER=$(FRAME_HOOK_SELF_START_WORKER) \
 		-DGTAV_MENU_ENABLE_SCRIPT_GLOBALS=$(SCRIPT_GLOBALS) \
-		-DGTAV_MENU_ENABLE_PROLOGUE_SKIP=0 \
 		-DGTAV_MENU_WORKER_REQUIRE_CONTEXT=$(WORKER_REQUIRE_CONTEXT) \
 		-DGTAV_FRAME_HOOK_PATCH_LEN=14u \
 		-DGTAV_FRAME_HOOK_STOLEN_LEN=16u \
@@ -513,8 +506,6 @@ $(FEATURE_MENU_FRAME_HOOK_PLAYERPED_ELF): $(MODULE_SRCS) $(MODULE_DEPS) $(BUILD_
 	$(PYTHON) tools/check_worker_imports.py $@ || { rm -f $@; exit 1; }
 
 feature-menu-frame-hook-playerped-build: $(FEATURE_MENU_FRAME_HOOK_PLAYERPED_ELF)
-
-package-target: package-payload package-onionhen package-etahen
 
 include make/universal.mk
 

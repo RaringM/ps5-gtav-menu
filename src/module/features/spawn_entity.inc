@@ -42,7 +42,7 @@ struct GtavObjHeading {
   int match;  // 1 = use the placement-forward yaw instead of `degrees`
 };
 static const GtavObjHeading kObjHeadings[] = {
-    {"Match", 0.0f, 1}, {"North", 0.0f, 0},  {"East", 270.0f, 0},
+    {"Match", 0.0f, 1},   {"North", 0.0f, 0}, {"East", 270.0f, 0},
     {"South", 180.0f, 0}, {"West", 90.0f, 0},
 };
 static uint32_t g_obj_heading_index = 0;  // default Match
@@ -61,7 +61,8 @@ static float obj_base_yaw_deg(int ped) {
     gtavmenu::NativeCallContext ctx;
     ctx.reset();
     ctx.push(2);  // rotationOrder 2 (ZXY) -- the Rockstar default
-    gtavmenu::note_native_call(g_n.get_gameplay_cam_rot);  // crash-breadcrumb parity with the helpers
+    gtavmenu::note_native_call(
+        g_n.get_gameplay_cam_rot);  // crash-breadcrumb parity with the helpers
     ((void (*)(gtavmenu::NativeArg*))(uintptr_t)g_n.get_gameplay_cam_rot)(&ctx.native_arg);
     return *reinterpret_cast<const float*>(&ctx.returns[2]);
   }
@@ -141,32 +142,27 @@ static uint32_t spawn_ped_model_hash(uint32_t model, int allow_block) {
   int newped =
       invoke_return_ctx<int>(worker, g_n.create_ped, 4, (int)model, sx, sy, sz, heading, 0, 0);
   if (!newped) {
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+    if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
     gtav_ped_spawn_stage = 0;
     return failed(action, "create ped failed");
   }
+  track_spawned_ped(newped);
   gtav_ped_spawn_stage = 5;
   if (g_n.set_entity_as_mission_entity)
     invoke_void_ctx(worker, g_n.set_entity_as_mission_entity, newped, 1, 1);
-  if (g_n.set_model_as_no_longer_needed)
-    invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
-  // Task the new ped to wander so it walks around instead of standing idle (a CREATE_PED ped gets no
-  // primary task; GTA's ambient AI never tasks script-created peds). Keep it mission-owned (above)
-  // so the Spawned Entities manager can still enumerate/delete it; set_ped_keep_task stops an
-  // ambient event from reverting it to standing. TASK_WANDER_STANDARD(ped, heading, flags); flag 10
-  // is the common scripted value.
+  if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
+  // Task the new ped to wander so it walks around instead of standing idle (a CREATE_PED ped gets
+  // no primary task; GTA's ambient AI never tasks script-created peds). Keep it mission-owned
+  // (above) so the Spawned Entities manager can still enumerate/delete it; set_ped_keep_task stops
+  // an ambient event from reverting it to standing. TASK_WANDER_STANDARD(ped, heading, flags); flag
+  // 10 is the common scripted value.
   if (g_n.task_wander_standard)
-    invoke_void_ctx(worker, g_n.task_wander_standard, newped, f32_from_bits(0x41200000u), 10);  // 10.0f
+    invoke_void_ctx(worker, g_n.task_wander_standard, newped, f32_from_bits(0x41200000u),
+                    10);  // 10.0f
   if (g_n.set_ped_keep_task) invoke_void_ctx(worker, g_n.set_ped_keep_task, newped, 1);
-  track_spawned_ped(newped);
   gtav_ped_spawn_stage = 0;
   return ok(action, "spawned ped (wandering)");
 }
-
-// The loaded pack spawn row declaring `model` (custom_pack_autoload.inc; a stub without the pack
-// lane): its pack id and model name, and whether the packs are loaded.
-static int scene_pack_model(uint32_t model, const char** pack_id, const char** name, int* ready);
 
 // A placement event for the hardware check: a status event and, in pack-lane builds (the worker
 // klog is linked with it), a "GTAVMenu pack ..." klog / pack-notes line. `format` starts "pack ".
@@ -232,14 +228,13 @@ static uint32_t spawn_object_model_hash(uint32_t model, int allow_block) {
   const int worker = allow_block;
   gtav_object_spawn_stage = 4;
   // CREATE_OBJECT(modelHash, x, y, z, isNetwork, thisScriptCheck, dynamic).
-  int obj =
-      invoke_return_ctx<int>(worker, g_n.create_object, (int)model, sx, sy, sz, 0, 1, 1);
+  int obj = invoke_return_ctx<int>(worker, g_n.create_object, (int)model, sx, sy, sz, 0, 1, 1);
   if (!obj) {
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+    if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
     gtav_object_spawn_stage = 0;
     return failed(action, "create object failed");
   }
+  track_spawned_object_model(obj, (int)model);
   gtav_object_spawn_stage = 5;
   // Facing: align to the placement-forward yaw ("Match") or a fixed cardinal heading.
   if (g_n.set_entity_heading) {
@@ -252,10 +247,8 @@ static uint32_t spawn_object_model_hash(uint32_t model, int allow_block) {
     invoke_void_ctx(worker, g_n.place_object_on_ground_properly, obj);
   if (g_n.set_entity_as_mission_entity)
     invoke_void_ctx(worker, g_n.set_entity_as_mission_entity, obj, 1, 1);
-  if (g_n.set_model_as_no_longer_needed)
-    invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
-  track_spawned_object_model(obj, (int)model);  // record the hash so move mode can duplicate
-  g_last_spawned_object = obj;                   // edit target for the interactive move mode
+  if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
+  g_last_spawned_object = obj;  // edit target for the interactive move mode
   // Auto-edit on spawn: drop straight into the controller-driven move/reorient mode (the menu
   // hides). We are on the game thread here (the spawn job drains via the frame hook), so the
   // next driver tick acquires this object. Flag-only: clear noclip (mutual exclusion), force a
@@ -298,44 +291,10 @@ static uint32_t spawn_object_model_hash(uint32_t model, int allow_block) {
 // loads (deadline-bounded), then spawn. Mirrors gtav_features_run_spawn_hash_job. The two
 // jobs keep independent pending/deadline state.
 static void run_entity_spawn_job(uint32_t action, uint32_t model, int is_ped) {
-  // Independent streaming state per family: a ped and an object streaming at the same time must
-  // not share a frame claim or an attempt budget.
-  static ModelStreamJob job_ped, job_obj;
-  ModelStreamJob* job = is_ped ? &job_ped : &job_obj;
-  if (model_stream_defer_to_next_frame(action, model, job)) return;
-  if (!g_n.request_model || !g_n.has_model_loaded) {
-    job->pending = 0;
-    unavailable(action, "missing model streaming natives");
-    return;
-  }
-  if (g_n.is_model_valid && !invoke_return_ctx<int>(0, g_n.is_model_valid, model)) {
-    job->pending = 0;
-    failed(action, "model not valid");
-    return;
-  }
-  switch (model_stream_step(action, model, job)) {
-    case MODEL_STREAM_LOADED:
-      break;
-    case MODEL_STREAM_PENDING:
-      if (model_stream_should_report_pending(job)) ok(action, "model pending");
-      return;
-    case MODEL_STREAM_QUEUE_FULL:
-      failed(action, "main-thread job queue full");
-      return;
-    case MODEL_STREAM_NO_HOOK:
-      failed(action, "frame hook unavailable");
-      return;
-    case MODEL_STREAM_TIMEOUT:
-      failed(action, "model not loaded");
-      return;
-    case MODEL_STREAM_NOT_RESIDENT:
-      failed(action, "model not streamed in");
-      return;
-  }
-  if (is_ped) {
-    spawn_ped_model_hash(model, /*allow_block=*/0);
-  } else {
-    spawn_object_model_hash(model, /*allow_block=*/0);
-  }
-  job->pending = 0;
+  (void)is_ped;
+  const uint32_t token = spawn_request_create(model, nullptr, action);
+  if (token)
+    run_vehicle_spawn_request(token);
+  else
+    failed(action, "spawn request capacity unavailable");
 }

@@ -13,6 +13,8 @@
 // gtav_proc_alloc_exec / gtav_proc_write / gtav_proc_resolve_named /
 // gtav_proc_start_thread. The ELF parsing + relocation math is pure, so the whole
 // path is host-tested with a stub backend over a real ELF (test_elf_inject_static.py).
+// The production SDK backend refuses allocation and thread-start calls: its caller
+// supplies a cave mapping and authorizes worker self-start on the game thread.
 //
 // Mirrors the host-side ELF map plan tool used during development. Supports little-endian
 // ELF64 x86-64 with relocation types RELATIVE / GLOB_DAT / JUMP_SLOT / 64 and a
@@ -45,7 +47,8 @@ typedef struct GtavElfInjectResult {
 int gtav_elf_inject(int pid, const uint8_t* elf, size_t len, const char* entry_symbol,
                     uintptr_t arg, uint64_t expected_app_id, GtavElfInjectResult* out);
 
-// Stop points inside the map half, for the injection-stage measurement lane (GTAV_LOADER_STAGE).
+// Stop points inside the map half. The loader uses GTAV_ELF_MAP_FULL; STOP_AFTER_ALLOC served the
+// retired injection-stage ladder.
 #define GTAV_ELF_MAP_FULL 0
 #define GTAV_ELF_MAP_STOP_AFTER_ALLOC 1
 
@@ -59,9 +62,8 @@ int gtav_elf_map_and_relocate_staged(int pid, const uint8_t* elf, size_t len,
                                      GtavElfInjectResult* out);
 
 // Map and relocate into memory the caller already owns in the target, skipping allocation
-// entirely. On firmware where PT_ATTACH breaks the game the base
-// comes from the cave bootstrap, and with GTAV_PROC_NOSTOP_IO the segment and relocation writes go
-// through the kernel too, so the whole map runs without ever stopping the target. `base` must be at
+// entirely. Production supplies the base from the cave bootstrap and writes segments
+// and relocations through the kernel without stopping the target. `base` must be at
 // least image_size bytes and writable+executable. `reserved` is the size of that region: the image
 // is refused before a single byte is written if it does not fit (0 = no bound known). Returns 0 on
 // success, -1 on failure.

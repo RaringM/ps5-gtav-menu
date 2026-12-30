@@ -1,10 +1,7 @@
 #pragma once
 
-#include "gtavmenu/render_diag.h"
+#include <stdint.h>
 
-#ifndef GTAV_RENDER_CYCLE_PROBE
-#define GTAV_RENDER_CYCLE_PROBE 0
-#endif
 #ifndef GTAV_RENDER_CYCLE_TARGET_010
 #define GTAV_RENDER_CYCLE_TARGET_010 0
 #endif
@@ -16,10 +13,8 @@
 #ifndef GTAV_RENDER_PHASE_INTERCEPT
 #define GTAV_RENDER_PHASE_INTERCEPT 0
 #endif
-#define GTAV_RENDER_CYCLE_GATE (GTAV_RENDER_CYCLE_PROBE || GTAV_RENDER_PHASE_INTERCEPT)
-#if GTAV_RENDER_CYCLE_PROBE && (!GTAV_RENDER_DIAG_ISOLATED || !GTAV_RENDER_PHASE_TARGET_VALID)
-#error "Cycle observation requires isolated diagnostics and a pinned target"
-#elif GTAV_RENDER_PHASE_INTERCEPT && !GTAV_RENDER_PHASE_TARGET_VALID
+#define GTAV_RENDER_CYCLE_GATE GTAV_RENDER_PHASE_INTERCEPT
+#if GTAV_RENDER_PHASE_INTERCEPT && !GTAV_RENDER_PHASE_TARGET_VALID
 #error "Cycle gate requires a pinned render-phase target"
 #endif
 
@@ -74,17 +69,6 @@ typedef struct GtavRenderCycleSample {
   uint32_t epoch, reset_epoch, producer, consumer, count0, count1, text_mode, game_counter;
 } GtavRenderCycleSample;
 
-#define GTAV_RENDER_CYCLE_MAGIC 0x31454c4359435447ull
-typedef struct GtavRenderCycleState {
-  uint64_t magic, abi, size, armed;
-  uint64_t observations, changed_reads, invalid_selectors, invalid_counts;
-  uint64_t text_busy, reset_differs, selectors_equal, epoch_changes, epoch_gaps;
-  uint64_t thread_changes, first_thread, last_thread, last_epoch;
-  uint64_t observation_tsc_total, observation_tsc_max;
-} GtavRenderCycleState;
-#if GTAV_RENDER_CYCLE_PROBE
-extern GtavRenderCycleState gtav_render_cycle_probe;
-#endif
 typedef uint32_t (*GtavRenderCycleReadWord)(uintptr_t address, void* context);
 
 // Exactly two fixed reads of each word, no pointer chasing or retry. Equality cannot detect ABA
@@ -94,13 +78,6 @@ uint32_t gtav_render_cycle_read(GtavRenderCycleReadWord read_word, void* context
 // Same bounded double read against the pinned target words. This exposes the existing validation
 // primitive to the phase experiment without turning the observer's historical state into a gate.
 uint32_t gtav_render_cycle_sample_target(GtavRenderCycleSample* out);
-#if GTAV_RENDER_CYCLE_PROBE
-// Arm once, only after the host-side render diagnostics have verified live pins
-// + mappings. 1 = arm; 2 = permanently disarm. Does not start/rearm the append-only event capture.
-int gtav_render_cycle_arm(uint32_t operation);
-// Called only while owning the existing callback drain guard. Never used as a rendering gate.
-void gtav_render_cycle_observe(uintptr_t thread, uintptr_t context);
-#endif
 
 #ifdef __cplusplus
 }

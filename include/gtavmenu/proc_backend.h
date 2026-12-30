@@ -3,15 +3,16 @@
 // Process-control / injection backend.
 //
 // One small C ABI the loader uses to reach the running game process: find it,
-// elevate it enough to write its memory, resolve symbols inside it, read/write
-// its memory, and (later) allocate executable memory and start a remote thread.
+// resolve symbols inside it and read/write its memory. Nothing here stops the
+// target or changes its credentials. The game-thread bootstrap owns allocation
+// and the frame hook starts the worker.
 //
 // The interface is deliberately enabler-agnostic. The default implementation
 // (src/common/proc_backend_sdk.c) is built on the in-repo ps5-payload-sdk
-// primitives (ps5/kernel.h) plus FreeBSD ptrace -- no etaHEN, no libhijacker.
+// primitives (ps5/kernel.h and ps5/mdbg.h) -- no etaHEN, no libhijacker.
 //
-// Pure helpers (gtav_proc_elevation_plan, gtav_proc_symbol_name) carry no SDK
-// dependency so they compile and are unit-tested on the host. The remaining
+// The pure helper gtav_proc_symbol_name carries no SDK dependency, so it compiles
+// and is unit-tested on the host. The remaining
 // operations are hardware glue implemented by the SDK backend.
 //
 // Error convention: 0 on success, -1 on failure. gtav_proc_last_error() returns
@@ -31,20 +32,10 @@ typedef enum {
   GTAV_PROC_SYM_SCE_PAD_READ_STATE = 0,
   GTAV_PROC_SYM_LOAD_START_MODULE,
   GTAV_PROC_SYM_DLSYM,
-  GTAV_PROC_SYM_MMAP,            // remote page allocation (gtav_proc_alloc_exec)
-  GTAV_PROC_SYM_PTHREAD_CREATE,  // remote thread start (gtav_proc_start_thread)
+  GTAV_PROC_SYM_MMAP,            // game-thread bootstrap allocation
+  GTAV_PROC_SYM_PTHREAD_CREATE,  // game-thread worker start
   GTAV_PROC_SYM__COUNT
 } GtavProcSym;
-
-// Credentials applied to the target ucred so debug writes (ptrace / kernel R/W)
-// are permitted. Mirrors the proven etaHEN loader values; applied through the
-// SDK's kernel_set_ucred_* helpers, which abstract the fragile field offsets.
-typedef struct GtavProcElevation {
-  uint64_t authid;    // sce auth id granting debug authority
-  uint8_t caps[16];   // sce capability bitmap (all-set == unrestricted)
-  uint8_t attrs[32];  // sce attribute bitmap (unsandbox flag set in byte 0)
-  int relocate_root;  // also point rootdir/jaildir at the root vnode (escape jail)
-} GtavProcElevation;
 
 // vm protection bits as understood by kernel_set_vmem_protection().
 #define GTAV_PROC_PROT_READ 0x1
@@ -52,9 +43,6 @@ typedef struct GtavProcElevation {
 #define GTAV_PROC_PROT_EXEC 0x4
 
 // ---- Pure helpers (host-testable, no SDK dependency) --------------------------
-
-// Fill *out with the elevation parameters to apply to a target ucred.
-int gtav_proc_elevation_plan(GtavProcElevation* out);
 
 // Map a logical symbol to the (library basename, symbol name) the backend feeds
 // to kernel_dynlib_handle()/kernel_dynlib_dlsym(). Returns 0 and sets *lib_out
@@ -65,7 +53,7 @@ int gtav_proc_symbol_name(GtavProcSym sym, const char** lib_out, const char** sy
 
 // Bind kernel R/W from the payload_args handed to _start(). Must be called once
 // before any other backend op. Returns -1 if the payload was not launched with a
-// valid kernel R/W context.
+// valid kernel R/W context, or on firmware the backend refuses (gtav_proc_firmware_refusal).
 int gtav_proc_backend_init(void);
 
 // Find the running big-app whose title id matches title_id (e.g. "PPSA04264").
@@ -93,9 +81,6 @@ uint64_t gtav_proc_app_id(int pid);
 // be verified.
 uint64_t gtav_proc_start_token(int pid);
 
-// Apply gtav_proc_elevation_plan() to the target's ucred.
-int gtav_proc_elevate(int pid);
-
 // Resolve a logical symbol to its runtime address inside the target.
 int gtav_proc_resolve_sym(int pid, GtavProcSym sym, uintptr_t* addr_out);
 
@@ -111,7 +96,8 @@ int gtav_proc_resolve_syscall_gadget(int pid, uintptr_t* addr_out);
 int gtav_proc_resolve_named(int pid, const char* const* libs, int nlibs, const char* name,
                             uintptr_t* addr_out);
 
-// Read/write target memory (ptrace-backed). n may exceed one word.
+// Read/write target memory through the kernel. n may exceed one word. A failed
+// transfer preserves the kernel-path error and never falls back to stopping the target.
 int gtav_proc_read(int pid, uintptr_t addr, void* buf, size_t n);
 int gtav_proc_write(int pid, uintptr_t addr, const void* buf, size_t n);
 
@@ -121,51 +107,37 @@ int gtav_proc_write(int pid, uintptr_t addr, const void* buf, size_t n);
 // never arrive), while hundreds of mdbg reads from the host disturb nothing.
 // These also ignore page protections, so a caller reading
 // execute-only .text needs no gtav_proc_protect first. Returns 0 on success, -1 if the debug-memory
-// path is unavailable or the transfer failed; callers decide whether to fall back.
+// path is unavailable or the transfer failed. There is no target-stop fallback.
+// On firmware 14.40 and newer a page whose code the console has locked fails both, untouched.
 int gtav_proc_read_nostop(int pid, uintptr_t addr, void* buf, size_t n);
 int gtav_proc_write_nostop(int pid, uintptr_t addr, const void* buf, size_t n);
 
-// Read a one-level pointer chain under a SINGLE ptrace attach (one whole-game stop instead of two):
-//   base = *(uint64_t*)anchor;  then, if base != 0, read `n` bytes (1..8) at base + offset.
-// This is the watch-lane SP-ready read *(*(anchor)+offset); folding both reads into one attach
-// halves the per-poll PT_ATTACH freeze. Writes the intermediate base to *base_out (may be NULL);
-// base == 0 means the pointer is still null (singleton not up) -- NOT an error. Writes the final
-// value to *value_out only when base != 0 and the second read lands, setting *value_read (may be
-// NULL) to 1 in that case. Returns 0 if the base read reached the target (reachable this poll, even
-// if base is null or the value read failed), -1 if the base read itself failed (target
-// unreachable).
+// Read a one-level pointer chain with two kernel transfers and no target stop:
+//   base = *(uint64_t*)anchor; then, if base != 0, read `n` bytes (1..8) at base + offset.
+// Writes the intermediate base to *base_out (may be NULL). A null base is reachable
+// but not ready. Sets *value_read (may be NULL) only when the second read succeeds.
+// Returns 0 if the base read reached the target, even if the base is null or the
+// value read failed; -1 if the base read failed. The two reads are not atomic.
 int gtav_proc_read_chain(int pid, uintptr_t anchor, uintptr_t offset, size_t n, uint64_t* base_out,
                          void* value_out, int* value_read);
 
 // Change protection on a range of the target's address space.
 int gtav_proc_protect(int pid, uintptr_t addr, size_t n, int prot);
 
-// Allocate an executable page inside the target: a remote anonymous mmap (via a
-// ptrace register-injection call) made executable through kernel_set_vmem_protection
-// (PS5 enforces W^X, so the RW page is re-protected RWX the same way pad_hook.c
-// re-protects .text for its live patch). Initializes *addr_out and
-// *allocation_may_exist_out (when non-NULL) to zero. If remote mmap returns an address, that
-// address is published even when a later detach/protection step fails. allocation_may_exist is also
-// set when the syscall may have executed but its return address could not be recovered, allowing a
-// caller to quarantine the process even when *addr_out remains zero. Runtime-validated on console
-// only.
+// Refusal-only compatibility hooks for the generic ELF mapper. The SDK backend
+// cannot allocate memory or start a thread remotely; production supplies a cave
+// mapping and authorizes the game-thread self-start instead. Valid allocation
+// arguments clear both output values before returning -1; no allocation occurs.
 int gtav_proc_alloc_exec(int pid, size_t n, uintptr_t* addr_out, int* allocation_may_exist_out);
-
-// Start a remote thread in the target at entry(arg) via a ptrace register-injection
-// call to scePthreadCreate. *tid_out (if non-NULL) receives the low bits of the
-// returned ScePthread handle (informational, not a real tid). Runtime-validated on
-// console only.
 int gtav_proc_start_thread(int pid, uintptr_t entry, uintptr_t arg, int* tid_out);
 
-// Load + start a PRX inside the target via sceKernelLoadStartModule (run on a
-// PT_CONTINUE'd thread, since it does file I/O + module init). Writes the returned
-// module id to *module_id_out. Used to load the game-thread command-hook PRX that
-// drains queued vehicle spawns on the script thread -- without etaHEN.
-int gtav_proc_load_module(int pid, const char* path, int* module_id_out);
+// 1 when the console has locked the game's code page at `addr`: it can be run, but neither read nor
+// written. 0 when not, when the page is not in memory yet, or when the page tables cannot tell.
+int gtav_proc_code_is_locked(int pid, uintptr_t addr);
 
-// Runtime mapped base of a loaded module (kernel_dynlib_mapbase_addr), so a caller
-// can read that module's globals at base+offset. Returns 0 on failure.
-uintptr_t gtav_proc_module_base(int pid, int module_id);
+// What to tell the player when the console's firmware is why the backend refused to start, or why
+// the last read failed or returned only zeros (locked code does either); NULL otherwise.
+const char* gtav_proc_firmware_refusal(void);
 
 // Human-readable description of the most recent failure ("none" before any).
 const char* gtav_proc_last_error(void);

@@ -17,10 +17,8 @@ PS5_HOST ?=
 PS5_PORT ?= 9021
 # The console's FTP server; etaHEN's built-in FTP listens on 1337 instead (PS5_FTP_PORT=1337).
 PS5_FTP_PORT ?= 2121
-PS5DEBUG_HOST ?= $(PS5_HOST)
 PS5DEBUG_PORT ?= 744
 PYTHON ?= python3
-MENU_COMMAND ?= toggle
 GTAV_BUILD_PROFILE ?= production
 GTAV_DELIVERY ?= standalone
 # Standalone payloads are self-contained by default. Keep the staged-worker lane available as an
@@ -37,58 +35,27 @@ ETAHEN_RUNTIME ?= 0
 # profile whose input hashes, toolchain, features, and injection lane validate before make expands.
 GTAV_TARGET ?= ppsa04264-01.010.002
 GTAV_TARGET_MANIFEST := data/targets/$(GTAV_TARGET).json
-GTAV_TARGET_PROFILE := $(shell $(PYTHON) tools/target_build_config.py \
-	--target-manifest $(GTAV_TARGET_MANIFEST) --make)
-target_profile_value = $(patsubst $1=%,%,$(filter $1=%,$(GTAV_TARGET_PROFILE)))
-ifneq ($(call target_profile_value,profile_ok),1)
+# The target's build settings (GTAV_TARGET_*: the profile, the loader readiness and cave values, the
+# loader and worker target flags, the manifest hash) come from one generated fragment, so a parse
+# runs no target tool. tools/target_build_config.py validates the manifest and its hashed inputs and
+# writes the fragment; the rule below rewrites it when the manifest, an input or a generator changes,
+# and make then reads its makefiles again. A missing fragment, or one another version of the
+# generator wrote, is written during this parse, so the profiles already see its values. Every
+# include is a plain one: a failed rewrite stops make instead of leaving the old values in place.
+GTAV_TARGET_CONFIG_MK := build/targets/$(GTAV_TARGET)/config.mk
+ifneq ($(wildcard $(GTAV_TARGET_CONFIG_MK)),)
+include $(GTAV_TARGET_CONFIG_MK)
+endif
+ifneq ($(GTAV_TARGET_CONFIG_FORMAT),2)
+ifneq ($(shell $(PYTHON) tools/target_build_config.py --target-manifest $(GTAV_TARGET_MANIFEST) \
+	--make-fragment $(GTAV_TARGET_CONFIG_MK) && echo ok),ok)
 $(error invalid or missing target profile: $(GTAV_TARGET_MANIFEST))
 endif
-GTAV_TARGET_ID := $(call target_profile_value,target_id)
-GTAV_TARGET_TITLE_ID := $(call target_profile_value,title_id)
-GTAV_TARGET_CONTENT_ID := $(call target_profile_value,content_id)
-GTAV_TARGET_CONTENT_VERSION := $(call target_profile_value,content_version)
-GTAV_TARGET_CHANNEL := $(call target_profile_value,channel)
-GTAV_TARGET_NATIVE_JSON := $(call target_profile_value,native_json)
-GTAV_TARGET_NATIVE_HEADER := $(call target_profile_value,native_header)
-GTAV_TARGET_NATIVE_SHA256 := $(call target_profile_value,native_sha256)
-GTAV_TARGET_SCRIPT_JSON := $(call target_profile_value,script_json)
-GTAV_TARGET_SCRIPT_HEADER := $(call target_profile_value,script_header)
-GTAV_TARGET_SCRIPT_SHA256 := $(call target_profile_value,script_sha256)
-GTAV_TARGET_NATIVE_FEATURES := $(call target_profile_value,native_features)
-GTAV_TARGET_WORKER_TEXT := $(call target_profile_value,worker_text)
-GTAV_TARGET_TOASTS := $(call target_profile_value,toasts)
-GTAV_TARGET_VEHICLE_PREVIEW := $(call target_profile_value,vehicle_preview)
-GTAV_TARGET_INSTRUCTIONAL_SCALEFORM := $(call target_profile_value,instructional_scaleform)
-GTAV_TARGET_BUTTON_GLYPHS := $(call target_profile_value,button_glyphs)
-GTAV_TARGET_SCRIPT_GLOBALS := $(call target_profile_value,script_globals)
-GTAV_TARGET_PHASE_INTERCEPT := $(call target_profile_value,phase_intercept)
-GTAV_TARGET_PHASE_DRAW_LIST := $(call target_profile_value,phase_draw_list)
-GTAV_TARGET_CUSTOM_PACKS := $(call target_profile_value,custom_packs)
-GTAV_TARGET_BOOT_POOLS := $(call target_profile_value,boot_pools)
-GTAV_TARGET_BOOT_POOLS_HEADER := $(call target_profile_value,boot_pools_header)
-GTAV_TARGET_CUSTOM_LANE_HEADER := $(call target_profile_value,custom_lane_header)
-GTAV_TARGET_INJECTION_LANE := $(call target_profile_value,injection_lane)
-GTAV_TARGET_PROBE_NOSTOP := $(call target_profile_value,probe_nostop)
-GTAV_TARGET_NOSTOP_IO := $(call target_profile_value,nostop_io)
-GTAV_TARGET_NOSTOP_STRICT := $(call target_profile_value,nostop_strict)
-GTAV_TARGET_VERIFY_WRITES := $(call target_profile_value,verify_writes)
-GTAV_TARGET_CAVE_BOOTSTRAP := $(call target_profile_value,cave_bootstrap)
-GTAV_TARGET_CAVE_INJECT := $(call target_profile_value,cave_inject)
-GTAV_TARGET_CLASSIC_INJECT := $(call target_profile_value,classic_inject)
-GTAV_TARGET_SELF_START := $(call target_profile_value,self_start)
-GTAV_TARGET_INSTALL_PHASE := $(call target_profile_value,install_phase)
-
-# The target manifest is authoritative for the player-world readiness chain and cave allocation.
-GTAV_TARGET_LOADER_READINESS := $(shell $(PYTHON) tools/target_loader_config.py \
-	--target-manifest $(GTAV_TARGET_MANIFEST))
-GTAV_TARGET_PLAYER_PED_ANCHOR := $(word 1,$(GTAV_TARGET_LOADER_READINESS))
-GTAV_TARGET_PLAYER_PED_OFFSET := $(word 2,$(GTAV_TARGET_LOADER_READINESS))
-GTAV_TARGET_CAVE_ADDR := $(word 3,$(GTAV_TARGET_LOADER_READINESS))
-GTAV_TARGET_CAVE_ALLOC := $(word 4,$(GTAV_TARGET_LOADER_READINESS))
-ifeq ($(words $(GTAV_TARGET_LOADER_READINESS)),4)
-else
-$(error failed to read loader target values from $(GTAV_TARGET_MANIFEST))
+include $(GTAV_TARGET_CONFIG_MK)
 endif
+$(GTAV_TARGET_CONFIG_MK): $(GTAV_TARGET_MANIFEST) tools/target_build_config.py tools/target_loader_config.py \
+		tools/feature_menu_target_cflags.py tools/gtavmenu_tools/target_profile.py
+	$(PYTHON) tools/target_build_config.py --target-manifest $(GTAV_TARGET_MANIFEST) --make-fragment $@
 
 # Defaults below remain conservative for direct variable inspection. make/profiles/production.mk
 # turns on the complete validated feature set; make/profiles/smoke.mk selects the inert link check.
@@ -100,14 +67,6 @@ GTAV_MENU_ENABLE_WORKER_TEXT_OVERLAY ?= 1
 GTAV_MENU_ENABLE_TOASTS ?= 1
 GTAV_MENU_ENABLE_VEHICLE_PREVIEW ?= 0
 GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM ?= 0
-GTAV_MENU_ENABLE_BUTTON_GLYPHS ?= 0
-RENDER_DIAGNOSTICS ?= 0
-RENDER_DIAG_MODE ?= 0
-RENDER_DIAG_ALPHA ?= 255
-RENDER_DIAG_BUILD_ID ?= unrecorded
-RENDER_CYCLE_PROBE ?= 0
-RENDER_PATH_PROBE ?= 0
-RENDER_BANK_PROBE ?= 0
 RENDER_PHASE_INTERCEPT ?= 0
 GTAV_MENU_PHASE_DRAW_LIST ?= 0
 

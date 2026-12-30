@@ -10,7 +10,7 @@
 //   * The PURE CORE (joaat, the bytecode pattern scan, the global-index extract,
 //     and the block/offset decomposition) is platform-independent and always
 //     compiled. It touches no game memory, so it is exercised host-side by
-//     tests/test_script_globals_static.py. The version-ROBUST part of the fix --
+//     tests/runtime/test_script_globals_static.py. The version-ROBUST part of the fix --
 //     the global index -- comes out of this layer, because RAGE script bytecode
 //     is compiled once per game edition and shipped identically across platforms.
 //
@@ -18,7 +18,7 @@
 //     GTAV_MENU_ENABLE_SCRIPT_GLOBALS (default off). It dereferences two
 //     version-SPECIFIC anchor addresses (the script table and the globals base)
 //     that must be RE'd out of the PS5 eboot once per game build -- exactly like
-//     the native handler table in native_addresses_generated.h. Until those
+//     the native handler table in native_addresses_<target>_generated.h. Until those
 //     anchors are filled and hardware-verified, this layer compiles out.
 
 #pragma once
@@ -48,11 +48,6 @@ extern "C" {
 extern const uint8_t gtav_despawn_global_pattern[GTAV_DESPAWN_GLOBAL_PATTERN_LEN];
 // One char per pattern byte: 'x' = must match, '?' = wildcard. NUL-terminated.
 extern const char gtav_despawn_global_mask[GTAV_DESPAWN_GLOBAL_PATTERN_LEN + 1];
-
-// Jenkins one-at-a-time hash, GTA V flavor (input lower-cased). Mirrors the
-// reference impl in devtools/generators/generate_vehicle_registry.py so precomputed catalog
-// hashes and a runtime hash of the same string agree.
-uint32_t gtav_joaat(const char* s);
 
 // Read a little-endian 24-bit value (the RRAGE global-index operand width).
 // PS5 is little-endian, but this is explicit so the host test is endian-safe.
@@ -99,12 +94,13 @@ GtavGlobalAddr gtav_global_decompose(uint32_t id);
 #if defined(GTAV_MENU_ENABLE_SCRIPT_GLOBALS) && GTAV_MENU_ENABLE_SCRIPT_GLOBALS
 
 // Version-specific anchors, RE'd out of the PS5 eboot once per game build (like
-// native_addresses_generated.h). The generated header bakes the RE'd values via
+// native_addresses_<target>_generated.h). The generated header bakes the RE'd values via
 // #ifndef guards, so a -D override wins; an unset anchor stays 0. The fallbacks
 // below cover a build where the generated header is absent. Anchors of 0 make the
 // runtime latch FAILED rather than dereference a null base.
 #ifndef GTAV_MENU_SCRIPT_GLOBALS_HEADER
-#define GTAV_MENU_SCRIPT_GLOBALS_HEADER "gtavmenu/script_globals_addresses_generated.h"
+#define GTAV_MENU_SCRIPT_GLOBALS_HEADER \
+  "gtavmenu/script_globals_addresses_ppsa04264-01.010.002_generated.h"
 #endif
 #if defined(__has_include)
 #if __has_include(GTAV_MENU_SCRIPT_GLOBALS_HEADER)
@@ -131,13 +127,13 @@ GtavGlobalAddr gtav_global_decompose(uint32_t id);
 // mission-complete). The story flow-controller skips launching a mission whose completion
 // flag is set, so writing 1 here skips the prologue -- a plain in-process global write
 // (no profile setting, no cloud sync, no crash). 0 = feature off. The value is a CANDIDATE
-// until confirmed live on the target build (see data/script_globals/anchors.json).
+// until confirmed live on the target build (see data/script_globals/anchors-<target>.json).
 #ifndef GTAV_PROLOGUE_GLOBAL_INDEX
 #define GTAV_PROLOGUE_GLOBAL_INDEX 0u
 #endif
 
 // Skip-Prologue candidate set: the flow-completion flags the prologue sets on
-// completion (diff-derived live; see anchors.json). The gate f_330[53] is one of
+// completion (diff-derived live; see anchors-<target>.json). The gate f_330[53] is one of
 // these; the armed worker stamps ALL of them, replicating the post-prologue flag
 // state. {0u}/0 = none baked (the stamp loop is then a no-op).
 #ifndef GTAV_PROLOGUE_GLOBAL_CANDIDATES

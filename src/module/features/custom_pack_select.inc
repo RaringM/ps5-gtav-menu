@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included by custom_rpf.inc inside the
+// Source fragment of custom_packs.cpp, textually included by custom_rpf.inc inside the
 // CUSTOM_PACKS branch of the runtime pack lane: the engine lane or the engine-less shell.
 //
 // Installed packs and the active selection (Custom Packs page). Worker thread only, plain libc IO
@@ -66,8 +66,8 @@ static void pack_select_read_active() {
     g_pack_selection_valid = errno == ENOENT;  // absent: nothing selected; unreadable: invalid
     return;
   }
-  g_pack_selection_valid =
-      gtav_custom_pack_parse_active(text, (size_t)size, g_pack_selected, &g_pack_selected_count) == 0;
+  g_pack_selection_valid = gtav_custom_pack_parse_active(text, (size_t)size, g_pack_selected,
+                                                         &g_pack_selected_count) == 0;
   if (!g_pack_selection_valid) g_pack_selected_count = 0;
 }
 
@@ -103,7 +103,8 @@ static void pack_select_check_selection();
 
 // Rescan the pack root (sorted ids) and the active file, at most every GTAV_PACK_SCAN_TICKS.
 static void pack_select_scan(int force) {
-  if (!force && g_pack_scanned && g_pack_worker_ticks - g_pack_scan_at < GTAV_PACK_SCAN_TICKS) return;
+  if (!force && g_pack_scanned && g_pack_worker_ticks - g_pack_scan_at < GTAV_PACK_SCAN_TICKS)
+    return;
   g_pack_scanned = 1;
   g_pack_scan_at = g_pack_worker_ticks;
   g_pack_installed_count = 0;
@@ -144,10 +145,11 @@ static void pack_select_scan(int force) {
   if (s_logged_dir != from_dir || s_logged_total != g_pack_installed_count) {
     s_logged_dir = from_dir;
     s_logged_total = g_pack_installed_count;
-    pack_world_note("pack scan dir_errno=%d entries=%u from_dir=%d index=%lld installed=%d "
-                    "selected=%d valid=%d",
-                    dir_errno, (unsigned)dir_entries, from_dir, (long long)index_size,
-                    g_pack_installed_count, g_pack_selected_count, g_pack_selection_valid);
+    pack_world_note(
+        "pack scan dir_errno=%d entries=%u from_dir=%d index=%lld installed=%d "
+        "selected=%d valid=%d",
+        dir_errno, (unsigned)dir_entries, from_dir, (long long)index_size, g_pack_installed_count,
+        g_pack_selected_count, g_pack_selection_valid);
   }
 }
 
@@ -168,8 +170,8 @@ enum {
 };
 struct PackClash {
   int kind;
-  int pack;   // index in the checked ids of the pack that does not merge
-  int other;  // PACK_CLASH_NAME: index of the earlier pack holding the same name, else -1
+  int pack;        // index in the checked ids of the pack that does not merge
+  int other;       // PACK_CLASH_NAME: index of the earlier pack holding the same name, else -1
   uint32_t packs;  // PACK_CLASH_STORE: bit i = ids[i] needs the store
   // "map gm_x.pmap", "too many maps"; PACK_CLASH_STORE: the store gate's refusal
   // ("pack metadata store headroom gate refused free=1 need=8")
@@ -253,8 +255,8 @@ static PackCountCache* pack_count_cached(uint64_t size, const uint8_t* sha, uint
 
 static PackCountCache* pack_count_slot(uint64_t size, const uint8_t* sha, uint32_t tag) {
   PackCountCache& entry =
-      g_pack_count_cache[g_pack_count_cache_next++ % (sizeof(g_pack_count_cache) /
-                                                      sizeof(g_pack_count_cache[0]))];
+      g_pack_count_cache[g_pack_count_cache_next++ %
+                         (sizeof(g_pack_count_cache) / sizeof(g_pack_count_cache[0]))];
   memset(&entry, 0, sizeof(entry));
   entry.size = size;
   entry.tag = tag;
@@ -323,8 +325,8 @@ static int pack_select_toc(int i, GtavCustomPackTocCounts* out) {
 // than the buffer; the result equals the one-buffer bound the row gate computes). Returns 1 with
 // *bound set (UINT32_MAX: not plain XML), or 0 when the file could not be read as `size` bytes.
 static GtavCustomPackXmlStream g_pack_select_xml;
-static int pack_select_file_bound(const char* id, const char* file, uint64_t size,
-                                  const char* list, uint32_t* bound) {
+static int pack_select_file_bound(const char* id, const char* file, uint64_t size, const char* list,
+                                  uint32_t* bound) {
   char path[GTAV_PACK_PATH_MAX];
   if (!pack_select_file_path(id, file, path, sizeof(path))) return 0;
   FILE* f = fopen(path, "rb");
@@ -529,8 +531,8 @@ static int pack_select_store_clash(PackClash* out, int first_source = 0) {
     const int table = k >= PACK_STORE_COUNT;
     uint32_t adds = 0, sources = 0;
     for (int s = first_source; s < g_pack_needs_count; ++s) {
-      const uint32_t add = table ? g_pack_needs[s].tables[k - PACK_STORE_COUNT]
-                                 : g_pack_needs[s].stores[k];
+      const uint32_t add =
+          table ? g_pack_needs[s].tables[k - PACK_STORE_COUNT] : g_pack_needs[s].stores[k];
       adds += add;
       if (add) sources |= 1u << s;
     }
@@ -572,9 +574,9 @@ static void pack_needs_text(const char* id, char* out, size_t size) {
       const int table = k >= PACK_STORE_COUNT;
       const uint32_t add = table ? needs.tables[k - PACK_STORE_COUNT] : needs.stores[k];
       if (!add) continue;
-      const int n = snprintf(out + length, size - length, "%s%u %s", length ? ", " : "Needs ",
-                             (unsigned)add,
-                             table ? kPackTableShort[k - PACK_STORE_COUNT] : kPackStoreShort[k]);
+      const int n =
+          snprintf(out + length, size - length, "%s%u %s", length ? ", " : "Needs ", (unsigned)add,
+                   table ? kPackTableShort[k - PACK_STORE_COUNT] : kPackStoreShort[k]);
       if (n < 0) break;
       length += (size_t)n;
     }
@@ -614,18 +616,17 @@ static const char* pack_select_census() {
       if (!pack_readable(gate.store, 0x64) || pack_store_headroom(gate, &free_slots, &size) != 0)
         continue;
     }
-    const int n =
-        snprintf(text + length, sizeof(text) - length, "%s %s %u", length > 5 ? "," : "",
-                 table ? kPackTableShort[k - PACK_STORE_COUNT] : kPackStoreShort[k],
-                 (unsigned)free_slots);
+    const int n = snprintf(text + length, sizeof(text) - length, "%s %s %u", length > 5 ? "," : "",
+                           table ? kPackTableShort[k - PACK_STORE_COUNT] : kPackStoreShort[k],
+                           (unsigned)free_slots);
     if (n < 0) break;
     length += (size_t)n;
     size_t& at = line_length[table];
     if (at < sizeof(lines[table]))
-      at += (size_t)snprintf(lines[table] + at, sizeof(lines[table]) - at, " %s=%u",
-                             table ? kPackTableNames[k - PACK_STORE_COUNT]
-                                   : kPackStoreGates[k].name,
-                             (unsigned)free_slots);
+      at +=
+          (size_t)snprintf(lines[table] + at, sizeof(lines[table]) - at, " %s=%u",
+                           table ? kPackTableNames[k - PACK_STORE_COUNT] : kPackStoreGates[k].name,
+                           (unsigned)free_slots);
   }
   if (strcmp(text, noted) != 0 && (!noted_once || g_pack_worker_ticks - noted_tick >= 600u)) {
     snprintf(noted, sizeof(noted), "%s", text);
@@ -824,11 +825,10 @@ static void pack_select_check_selection() {
       pack_select_clash(g_pack_selected, g_pack_selected_count, &clash) == PACK_CLASH_BUSY)
     return;
 #endif
-  const int changed = clash.kind != g_pack_selection_clash.kind ||
-                      clash.pack != g_pack_selection_clash.pack ||
-                      clash.other != g_pack_selection_clash.other ||
-                      clash.packs != g_pack_selection_clash.packs ||
-                      strcmp(clash.what, g_pack_selection_clash.what) != 0;
+  const int changed =
+      clash.kind != g_pack_selection_clash.kind || clash.pack != g_pack_selection_clash.pack ||
+      clash.other != g_pack_selection_clash.other || clash.packs != g_pack_selection_clash.packs ||
+      strcmp(clash.what, g_pack_selection_clash.what) != 0;
   g_pack_selection_clash = clash;
   if (!changed) return;
   if (clash.kind == PACK_CLASH_NONE)
@@ -876,10 +876,9 @@ static int pack_select_write(const char ids[GTAV_CUSTOM_PACK_ACTIVE_MAX][GTAV_CU
 // refused.
 // Refusals name the pack and the fix and fit a toast (GTAV_FEATURE_MESSAGE_LEN with the status
 // glyph); the klog gets the clash with both ids.
-static uint32_t toggle_pack_active(uint32_t param) {
+uint32_t toggle_pack_active(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_ACTIVE;
-  if (!gtav_custom_game_root_available())
-    return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
+  if (!gtav_custom_game_root_available()) return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
   if (param == GTAV_PACK_MENU_LIST_ROW) return unavailable(action, "Select a pack row below");
   pack_select_scan(1);
   if (param >= (uint32_t)g_pack_installed_count)
@@ -946,10 +945,11 @@ static int pack_uninstall_target() {
   return 0;
 }
 
-// The uninstall row's "< n/m >" (its label, built by gtav_features_pack_menu, names the pack: a pack
-// id does not fit the menu's list values). Pushed after every dispatch; the bridge rebuilds the page
-// when it changes, so the label follows a step at once. "" until the page has scanned once.
-static const char* pack_uninstall_value_label() {
+// The uninstall row's "< n/m >" (its label, built by gtav_features_pack_menu, names the pack: a
+// pack id does not fit the menu's list values). Pushed after every dispatch; the bridge rebuilds
+// the page when it changes, so the label follows a step at once. "" until the page has scanned
+// once.
+const char* pack_uninstall_value_label() {
   static char text[16];
   const int at = g_pack_scanned ? pack_uninstall_target() : -1;
   if (at < 0) return "";
@@ -1026,10 +1026,9 @@ static int pack_prune_cache(const char* id) {
 // Worker-direct action. param 1 / 2 (Right / Left) step the target; 0 (Cross, confirmed by the
 // menu) uninstalls it: `active` first (when selected), then the pack.cfg rename, then the index.
 // The result is checked by a rescan and logged to the klog either way.
-static uint32_t uninstall_pack(uint32_t param) {
+uint32_t uninstall_pack(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_UNINSTALL_PACK;
-  if (!gtav_custom_game_root_available())
-    return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
+  if (!gtav_custom_game_root_available()) return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
   char message[GTAV_FEATURE_MESSAGE_LEN];
   if (param == 1u || param == 2u) {
     if (g_pack_installed_count == 0) return unavailable(action, "No installed packs");
@@ -1073,7 +1072,7 @@ static uint32_t uninstall_pack(uint32_t param) {
   char hidden[GTAV_PACK_PATH_MAX];
   pack_root_path(cfg, sizeof(cfg), id, "/resources/pack.cfg");
   pack_root_path(hidden, sizeof(hidden), id, "/resources/pack.cfg.uninstalled");
-  const int rename_errno = !cfg[0] || !hidden[0]     ? ENAMETOOLONG
+  const int rename_errno = !cfg[0] || !hidden[0]      ? ENAMETOOLONG
                            : rename(cfg, hidden) == 0 ? 0
                                                       : errno;
   // 3. Unlist: drop the id from the installed index.
@@ -1085,9 +1084,10 @@ static uint32_t uninstall_pack(uint32_t param) {
   const int gone = pack_select_installed_index(id) < 0 && !pack_select_is_active(id);
   const int loaded = pack_uninstall_loaded_here(id);
   // Two klog lines: the GTAV_FEATURE_MESSAGE_LEN note buffer would truncate one.
-  pack_world_note("pack uninstall steps desel=%d ren_errno=%d idx_errno=%d listed=%d "
-                  "installed=%d->%d",
-                  selected, rename_errno, index_errno, listed, before, g_pack_installed_count);
+  pack_world_note(
+      "pack uninstall steps desel=%d ren_errno=%d idx_errno=%d listed=%d "
+      "installed=%d->%d",
+      selected, rename_errno, index_errno, listed, before, g_pack_installed_count);
   pack_world_note("pack uninstall %s id=%.36s loaded_here=%d", gone ? "ok" : "FAILED", id, loaded);
   if (!gone) {
     // The errnos are in the klog line above.
@@ -1095,7 +1095,8 @@ static uint32_t uninstall_pack(uint32_t param) {
     return failed(action, message);
   }
 #if defined(__ORBIS__)
-  if (!loaded) pack_world_note("pack uninstall cache id=%.36s removed=%d", id, pack_prune_cache(id));
+  if (!loaded)
+    pack_world_note("pack uninstall cache id=%.36s removed=%d", id, pack_prune_cache(id));
 #endif
   // The row moves on to the pack that took this one's place in the list.
   if (g_pack_installed_count > 0)

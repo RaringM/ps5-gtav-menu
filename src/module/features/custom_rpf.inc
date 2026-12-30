@@ -1,10 +1,11 @@
-// Source fragment of features.cpp, textually included after custom_device.inc.
+// Source fragment of custom_packs.cpp, textually included after custom_engine.inc.
 //
 // CUSTOM_STREAM=1 runtime pack lane (roadmap P2 on the archive route). The active pack is named by
 // <pack root>/active; its resources/pack.cfg (src/common/custom_pack_runtime.c) gives one engine
-// to GTAV_CUSTOM_PACK_ARCHIVE_MAX engine archives (size + SHA-256 each), the texture-dictionary cards an operator may request and show, and the
-// data files the worker may load. The archive is registered at runtime exactly as the game's own
-// startup/changeset code does (call site 0x15ba62d..0x15ba735 normalized):
+// to GTAV_CUSTOM_PACK_ARCHIVE_MAX engine archives (size + SHA-256 each), the texture-dictionary
+// cards an operator may request and show, and the data files the worker may load. The archive is
+// registered at runtime exactly as the game's own startup/changeset code does (call site
+// 0x15ba62d..0x15ba735 normalized):
 //   idx = AddImageToList(DataFile*, 0,0,0,0,0); name = HashToString(1, rec+0x14);
 //   if (rec+0x28 == -1 && rec+0x44) { time = device->GetFileTime(name); LoadImage(name, idx);
 //                                     rec+0 = time; }
@@ -33,14 +34,18 @@ static const uintptr_t kAddImageToList = GTAV_LANE_kAddImageToList;
 static const uintptr_t kLoadImage = GTAV_LANE_kLoadImage;
 static const uintptr_t kHashToString = GTAV_LANE_kHashToString;
 static const uintptr_t kCloseArchiveToc = GTAV_LANE_kCloseArchiveToc;
-static const uintptr_t kRequestObject = GTAV_LANE_kRequestObject;       // (global index, request flags)
-static const uintptr_t kStreamingModules = GTAV_LANE_kStreamingModules;    // module* []
-static const uintptr_t kRpfModuleIndex = GTAV_LANE_kRpfModuleIndex;      // u32 index of the "rpf" module
-static const uintptr_t kArchiveTable = GTAV_LANE_kArchiveTable;        // atArray {ptr, u16 count, u16 capacity}
+static const uintptr_t kRequestObject = GTAV_LANE_kRequestObject;  // (global index, request flags)
+static const uintptr_t kStreamingModules = GTAV_LANE_kStreamingModules;  // module* []
+static const uintptr_t kRpfModuleIndex =
+    GTAV_LANE_kRpfModuleIndex;  // u32 index of the "rpf" module
+static const uintptr_t kArchiveTable =
+    GTAV_LANE_kArchiveTable;  // atArray {ptr, u16 count, u16 capacity}
 #ifdef GTAV_LANE_kArchiveHeaderCache
-static const uintptr_t kArchiveHeaderCache = GTAV_LANE_kArchiveHeaderCache;  // startup-only TOC cache stream
+static const uintptr_t kArchiveHeaderCache =
+    GTAV_LANE_kArchiveHeaderCache;  // startup-only TOC cache stream
 #endif
-static const uintptr_t kCollectionTable = GTAV_LANE_kCollectionTable;     // fiCollection* [7000], slot 0 loose
+static const uintptr_t kCollectionTable =
+    GTAV_LANE_kCollectionTable;  // fiCollection* [7000], slot 0 loose
 static const uint32_t kCollectionSlots = GTAV_LANE_kCollectionSlots;
 static const uint8_t kAddImageToListBytes[] = GTAV_LANE_kAddImageToListBytes;
 static const uint8_t kLoadImageBytes[] = GTAV_LANE_kLoadImageBytes;
@@ -108,8 +113,8 @@ static void pack_scratch_release() {
 static char g_pack_dirs[GTAV_CUSTOM_PACK_ACTIVE_MAX][GTAV_PACK_PATH_MAX];
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
 // Per archive (0 = the descriptor's first): its never-freed buffer and memory-device name.
-static uint8_t* g_rpf_memory[GTAV_CUSTOM_PACK_ARCHIVE_CAP];
-static uint64_t g_rpf_memory_bytes[GTAV_CUSTOM_PACK_ARCHIVE_CAP];
+[[maybe_unused]] static uint8_t* g_rpf_memory[GTAV_CUSTOM_PACK_ARCHIVE_CAP];
+[[maybe_unused]] static uint64_t g_rpf_memory_bytes[GTAV_CUSTOM_PACK_ARCHIVE_CAP];
 static char g_rpf_memory_name[GTAV_CUSTOM_PACK_ARCHIVE_CAP][GTAV_PACK_PATH_MAX];
 static uint32_t g_rpf_file_header[GTAV_CUSTOM_PACK_ARCHIVE_CAP][4];
 
@@ -255,7 +260,9 @@ static const char* pack_archive_dir(int i) {
   return g_pack_dirs[i == 0 ? 0 : g_pack.extra_archive_source[i - 1]];
 }
 
-static const char* pack_data_dir(uint32_t row) { return g_pack_dirs[g_pack.data_source[row]]; }
+static const char* pack_data_dir(uint32_t row) {
+  return g_pack_dirs[g_pack.data_source[row]];
+}
 
 #if defined(__PROSPERO__)
 // Never-freed, zeroed direct memory of the HDD streamer pool's own type and protection
@@ -266,8 +273,8 @@ static const char* pack_map_direct(uint64_t bytes, uint8_t** out) {
   // half of it, leaving the game its own headroom.
   off_t free_phys = 0;
   size_t free_bytes = 0;
-  const int free_rc = sceKernelAvailableDirectMemorySize(
-      0, (off_t)sceKernelGetDirectMemorySize(), 0x10000, &free_phys, &free_bytes);
+  const int free_rc = sceKernelAvailableDirectMemorySize(0, (off_t)sceKernelGetDirectMemorySize(),
+                                                         0x10000, &free_phys, &free_bytes);
   if (free_rc != 0 || bytes > free_bytes / 2u) {
     gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_SHELL,
                        "pack dmem free rc=0x%x largest=0x%llx need=0x%llx", (unsigned)free_rc,
@@ -282,9 +289,10 @@ static const char* pack_map_direct(uint64_t bytes, uint8_t** out) {
   const int alloc_rc =
       sceKernelAllocateDirectMemory(0, (off_t)sceKernelGetDirectMemorySize(), (size_t)bytes,
                                     0x10000, pool_info.memory_type, &phys);
-  const int map_rc = alloc_rc == 0 ? sceKernelMapDirectMemory(&mapped, (size_t)bytes,
-                                                              pool_info.protection, 0, phys, 0x10000)
-                                   : -1;
+  const int map_rc =
+      alloc_rc == 0
+          ? sceKernelMapDirectMemory(&mapped, (size_t)bytes, pool_info.protection, 0, phys, 0x10000)
+          : -1;
   gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_SHELL,
                      "pack buffer bytes=0x%llx largest=0x%llx alloc=0x%x map=0x%x addr=%p",
                      (unsigned long long)bytes, (unsigned long long)free_bytes, (unsigned)alloc_rc,
@@ -299,7 +307,9 @@ static const char* pack_map_direct(uint64_t bytes, uint8_t** out) {
 }
 #endif
 
-static int pack_archive_count() { return g_pack_parsed ? 1 + g_pack.extra_archive_count : 0; }
+static int pack_archive_count() {
+  return g_pack_parsed ? 1 + g_pack.extra_archive_count : 0;
+}
 
 static void pack_archive_ref(int i, const char** name, uint64_t* size, const uint8_t** sha256) {
   if (i == 0) {
@@ -314,10 +324,11 @@ static void pack_archive_ref(int i, const char** name, uint64_t* size, const uin
 }
 
 // Plain-TOC archives: a pack built with
-// `build_runtime_pack.py --plain-toc` carries the OPEN tag and a plaintext TOC, so the host needs no
-// game binary. The worker keys the TOC in its staging buffer with the game's own key table (pinned
-// by SHA-256; no key ships with a pack), exactly as the host would have, so LoadImage sees the usual
-// keyed archive. Every block is decrypted back with a separate context before the tag flips.
+// `build_runtime_pack.py --plain-toc` carries the OPEN tag and a plaintext TOC, so the host needs
+// no game binary. The worker keys the TOC in its staging buffer with the game's own key table
+// (pinned by SHA-256; no key ships with a pack), exactly as the host would have, so LoadImage sees
+// the usual keyed archive. Every block is decrypted back with a separate context before the tag
+// flips.
 static const uintptr_t kRpfTocKeyTable = GTAV_LANE_kRpfTocKeyTable;  // 101 x 32-byte AES-256 keys
 static const uint8_t kRpfTocKeyTableSha256[] = GTAV_LANE_kRpfTocKeyTableSha256;
 
@@ -457,9 +468,9 @@ static int pack_write_exact(FILE* stream, const void* data, size_t bytes) {
 // right after them) in bounded chunks while finishing the archive's SHA-256 over the same bytes:
 // what is copied is what was hashed, and every byte is read once. The temporary file is renamed
 // only when every byte, both closes and the digest check succeed. Closes `input`.
-static const char* pack_write_archive_copy(FILE* input, GtavSha256* sha,
-                                           const uint8_t expected[32], const char* final_path,
-                                           uint64_t archive_size, size_t prefix_bytes) {
+static const char* pack_write_archive_copy(FILE* input, GtavSha256* sha, const uint8_t expected[32],
+                                           const char* final_path, uint64_t archive_size,
+                                           size_t prefix_bytes) {
   char temporary[GTAV_PACK_PATH_MAX];
   if (snprintf(temporary, sizeof(temporary), "%s.tmp", final_path) >= (int)sizeof(temporary)) {
     fclose(input);
@@ -600,7 +611,6 @@ static int pack_same_path(const char* a, const char* b) {
   }
 }
 
-static uint32_t pack_joaat(const char* text);
 static int pack_model_known(uint32_t hash);
 static int pack_readable(uintptr_t address, size_t bytes);
 static int pack_data_type_mountable(uint32_t type);
@@ -691,7 +701,7 @@ static int pack_already_in_game(char* out, size_t size) {
     if (kind != GTAV_CUSTOM_PACK_SPAWN_VEHICLE && kind != GTAV_CUSTOM_PACK_SPAWN_PED) continue;
     if (g_pack.spawn_source[r] < g_pack_load_start.source) continue;
     if (replacing & (1u << g_pack.spawn_source[r])) continue;
-    if (pack_model_known(pack_joaat(g_pack.spawns[r].model)) != 1) continue;
+    if (pack_model_known(gtav_joaat(g_pack.spawns[r].model)) != 1) continue;
     const uint32_t source = g_pack.spawn_source[r];
     snprintf(out, size, "%s model name already exists; deselect %s", g_pack.spawns[r].model,
              g_pack.source_ids[source]);
@@ -726,8 +736,8 @@ static const char* stage_pack_archive(int i) {
     const uint64_t handle = ((PackOpenFn)vtable[kFiSlotOpen])(device, path, true);
     if (handle == UINT64_MAX) return "pack archive open refused";
     memset(file_header, 0, sizeof(g_rpf_file_header[i]));
-    const int32_t got =
-        ((PackReadFn)vtable[kFiSlotRead])(device, handle, file_header, sizeof(g_rpf_file_header[i]));
+    const int32_t got = ((PackReadFn)vtable[kFiSlotRead])(device, handle, file_header,
+                                                          sizeof(g_rpf_file_header[i]));
     ((PackCloseFn)vtable[kFiSlotClose])(device, handle);
     if (got != (int32_t)sizeof(g_rpf_file_header[i]) || file_header[0] != kRpfMagic ||
         file_header[1] < 2u ||
@@ -745,7 +755,8 @@ static const char* stage_pack_archive(int i) {
   return "pack buffer needs PS5 direct memory";
 #endif
   uint8_t* memory = g_rpf_memory[i];
-  if (g_rpf_memory_bytes[i] < archive_size + GTAV_PACK_ARCHIVE_SLACK) return "pack buffer too small";
+  if (g_rpf_memory_bytes[i] < archive_size + GTAV_PACK_ARCHIVE_SLACK)
+    return "pack buffer too small";
   memset(memory, 0, (size_t)g_rpf_memory_bytes[i]);
   if (pack_read_local(path, memory, archive_size, archive_size) != (int64_t)archive_size ||
       !pack_sha256_matches(memory, archive_size, archive_sha256))
@@ -780,10 +791,11 @@ static const char* stage_pack_archive(int i) {
   const int queue_ok = streamer && (*(const volatile uint32_t*)streamer & 0x40u) && queue &&
                        *(const volatile uintptr_t*)queue == kFiMemoryDevice &&
                        *(const volatile uint32_t*)(queue + 8) == 0x476e7263u;
-  gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_SHELL,
-                     "pack memory a=%d class=%d/%d handle_ok=%d bias=%llu size=%llu read=%d queue=%d",
-                     i, (int)device_class, (int)path_class, handle == (uint64_t)(uintptr_t)memory,
-                     (unsigned long long)bias, (unsigned long long)size, (int)got, queue_ok);
+  gtav_status_eventf(
+      GTAV_MENU_EVENT_NATIVE_SHELL,
+      "pack memory a=%d class=%d/%d handle_ok=%d bias=%llu size=%llu read=%d queue=%d", i,
+      (int)device_class, (int)path_class, handle == (uint64_t)(uintptr_t)memory,
+      (unsigned long long)bias, (unsigned long long)size, (int)got, queue_ok);
   if (device_class != 6 || path_class != 6 || handle != (uint64_t)(uintptr_t)memory || bias != 0 ||
       size != archive_size || got != (int32_t)sizeof(header) ||
       memcmp(header, file_header, sizeof(header)) != 0 || !queue_ok)
@@ -799,10 +811,12 @@ static const char* stage_pack_archive(int i) {
 // map. Every row is gated read-only before anything is registered: a stock name owned by a valid
 // archive, neither requested nor resident (a resident object keeps the old data until evicted),
 // and not already overlaid (a memory: archive may not re-override; patch DLCs overlay some cars).
-static const uintptr_t kValidArchiveBits = GTAV_LANE_kValidArchiveBits;  // u32* bitset of valid archive indices
+static const uintptr_t kValidArchiveBits =
+    GTAV_LANE_kValidArchiveBits;  // u32* bitset of valid archive indices
 static const uintptr_t kValidArchiveBound = GTAV_LANE_kValidArchiveBound;  // u16
-static const uintptr_t kOverlayBuckets = GTAV_LANE_kOverlayBuckets;    // node* [u16 @+8]; node {global, old, next}
-static const uintptr_t kOverlayEntries = GTAV_LANE_kOverlayEntries;    // u16
+static const uintptr_t kOverlayBuckets =
+    GTAV_LANE_kOverlayBuckets;  // node* [u16 @+8]; node {global, old, next}
+static const uintptr_t kOverlayEntries = GTAV_LANE_kOverlayEntries;  // u16
 static const struct {
   const char* extension;
   uintptr_t store;
@@ -825,22 +839,6 @@ static const struct {
     {"pdd", GTAV_LANE_kDwdStore, GTAV_LANE_kDwdStoreVtable, GTAV_LANE_kDwdFindSlot},
 #endif
 };
-// Asset store slot fields: 1.57 has each 8 bytes before the PS5 builds' (RE section 13).
-#if defined(__ORBIS__)
-enum : uintptr_t {
-  kStoreSlots = 0x38,
-  kStoreSlotFlags = 0x40,
-  kStoreSlotCount = 0x48,
-  kStoreSlotStride = 0x4c
-};
-#else
-enum : uintptr_t {
-  kStoreSlots = 0x40,
-  kStoreSlotFlags = 0x48,
-  kStoreSlotCount = 0x50,
-  kStoreSlotStride = 0x54
-};
-#endif
 static uint32_t g_override_globals[GTAV_CUSTOM_PACK_OVERRIDE_CAP];
 // v1.1 (seen on hardware: patch DLCs already overlay many base cars, e.g. banshee.ptd): a row whose
 // name is already overlaid by a `dlc...`/`update...` archive is accepted; right before our
@@ -853,7 +851,8 @@ static uint32_t g_override_globals[GTAV_CUSTOM_PACK_OVERRIDE_CAP];
 // pack_overlay_remove does.
 static const uint8_t kOverlayFreeBytes[] = GTAV_LANE_kGameFreeBytes;
 #else
-static const uintptr_t kOverlayRemove = GTAV_LANE_kOverlayRemove;  // (global): unlink + free the node, count--
+static const uintptr_t kOverlayRemove =
+    GTAV_LANE_kOverlayRemove;  // (global): unlink + free the node, count--
 static const uint8_t kOverlayRemoveBytes[] = GTAV_LANE_kOverlayRemoveBytes;
 #endif
 static uint8_t g_override_remove[GTAV_CUSTOM_PACK_OVERRIDE_CAP];
@@ -948,11 +947,11 @@ static void pack_overlay_remove(uint32_t global) {
 // u32[[store+0x40] + local * i32[store+0x54] + 8]. -1 = no slot data (no object, no refs).
 static int32_t pack_override_refs(size_t s, int32_t local) {
   const uintptr_t store = kOverrideStores[s].store;
-  const uintptr_t slot_flags = *(const volatile uintptr_t*)(store + kStoreSlotFlags);
-  const uintptr_t slots = *(const volatile uintptr_t*)(store + kStoreSlots);
+  const uintptr_t slot_flags = *(const volatile uintptr_t*)(store + PACK_STORE_FLAGS_OFFSET);
+  const uintptr_t slots = *(const volatile uintptr_t*)(store + PACK_STORE_SLOTS_OFFSET);
   if (!slot_flags || !slots || *(const volatile int8_t*)(slot_flags + (uint32_t)local) < 0)
     return -1;
-  const intptr_t stride = *(const volatile int32_t*)(store + kStoreSlotStride);
+  const intptr_t stride = *(const volatile int32_t*)(store + PACK_STORE_STRIDE_OFFSET);
   return *(const volatile int32_t*)(slots + (uintptr_t)((intptr_t)local * stride) + 8u);
 }
 
@@ -978,13 +977,15 @@ static const char* pack_override_gate(int row) {
   while (s < sizeof(kOverrideStores) / sizeof(kOverrideStores[0]) &&
          strcmp(kOverrideStores[s].extension, dot + 1) != 0)
     ++s;
-  if (s == sizeof(kOverrideStores) / sizeof(kOverrideStores[0])) return "pack override type has no store";
+  if (s == sizeof(kOverrideStores) / sizeof(kOverrideStores[0]))
+    return "pack override type has no store";
   const uintptr_t store = kOverrideStores[s].store;
   if (*(const volatile uintptr_t*)store != kOverrideStores[s].vtable ||
-      ((const volatile uintptr_t*)kOverrideStores[s].vtable)[0x48 / 8] != kOverrideStores[s].find_slot)
+      ((const volatile uintptr_t*)kOverrideStores[s].vtable)[0x48 / 8] !=
+          kOverrideStores[s].find_slot)
     return "pack override store anchors mismatch";
   const int32_t local = ((FindSlotFn)kOverrideStores[s].find_slot)(store, stem);
-  if (local < 0 || (uint32_t)local >= *(const volatile uint32_t*)(store + kStoreSlotCount))
+  if (local < 0 || (uint32_t)local >= *(const volatile uint32_t*)(store + PACK_STORE_SIZE_OFFSET))
     return "pack override names no stock member";
   const uintptr_t infos = *(const volatile uintptr_t*)kTextureEntries;
   if (!infos) return "streaming info unavailable";
@@ -997,15 +998,16 @@ static const char* pack_override_gate(int row) {
   const char* owner = "-";
   if (handle && (handle >> 30) != 2u && pack_archive_index_valid(coll)) {
     const uintptr_t record = *(const volatile uintptr_t*)kArchiveTable + (uintptr_t)coll * 0x68u;
-    const char* path = ((HashToStringFn)kHashToString)(1, *(const volatile uint32_t*)(record + 0x10));
+    const char* path =
+        ((HashToStringFn)kHashToString)(1, *(const volatile uint32_t*)(record + 0x10));
     if (path) owner = path;
   }
   const int32_t refs = pack_override_refs(s, local);
-  pack_override_note("pack override a=%d %s store=%s local=%d g=%u h=0x%x fl=0x%x refs=%d ovl=%d "
-                     "old=0x%x owner=%.120s",
-                     (int)o->archive, o->member, kOverrideStores[s].extension, (int)local,
-                     (unsigned)global, (unsigned)handle, (unsigned)flags, (int)refs, overlaid,
-                     (unsigned)old_handle, owner);
+  pack_override_note(
+      "pack override a=%d %s store=%s local=%d g=%u h=0x%x fl=0x%x refs=%d ovl=%d "
+      "old=0x%x owner=%.120s",
+      (int)o->archive, o->member, kOverrideStores[s].extension, (int)local, (unsigned)global,
+      (unsigned)handle, (unsigned)flags, (int)refs, overlaid, (unsigned)old_handle, owner);
   if (!handle || (handle >> 30) == 2u || !pack_archive_index_valid(coll))
     return "pack override owner is not an archive";
   if (overlaid) {
@@ -1036,8 +1038,8 @@ static int pack_override_rows(int i) {
   return rows;
 }
 
-// Distinct folders ("player_one/" of "player_one/uppr_014_u.pdd") of archive `i`'s rows: each is one
-// directory entry of that archive's TOC.
+// Distinct folders ("player_one/" of "player_one/uppr_014_u.pdd") of archive `i`'s rows: each is
+// one directory entry of that archive's TOC.
 static int pack_override_folders(int i) {
   int folders = 0;
   for (int r = 0; r < g_pack.override_count; ++r) {
@@ -1061,7 +1063,8 @@ static const char* pack_override_verify(int i, int32_t index, uint32_t entries_b
   int taken = 0;
   for (int r = 0; r < g_pack.override_count; ++r) {
     if (g_pack.overrides[r].archive != i) continue;
-    const uint32_t handle = *(const volatile uint32_t*)(infos + (uintptr_t)g_override_globals[r] * 8u);
+    const uint32_t handle =
+        *(const volatile uint32_t*)(infos + (uintptr_t)g_override_globals[r] * 8u);
     uint32_t old_handle = 0;
     const int took = (handle >> 16) == (uint32_t)index && !(handle & 0x80000000u) &&
                      pack_overlay_has(g_override_globals[r], &old_handle);
@@ -1231,7 +1234,7 @@ static const PackStoreGate kPackStoreGates[PACK_STORE_COUNT] = {
     // A `<asset>.ppt` member adds a PtFxAssetStore slot (368/400 used on 011).
     {GTAV_LANE_kPtfxStore, GTAV_LANE_kPtfxStoreVtable, "ptfx", GTAV_CUSTOM_PACK_STORE_PTFX},
 };
-static_assert(PACK_STORE_COUNT == GTAV_CUSTOM_PACK_MEMBER_KINDS,
+static_assert((int)PACK_STORE_COUNT == (int)GTAV_CUSTOM_PACK_MEMBER_KINDS,
               "one store gate per counted member store, in GTAV_CUSTOM_PACK_MEMBER_* order");
 
 // Free slots of `gate`'s pool in *free_slots (0 when full) and its size in *size. The store header
@@ -1271,9 +1274,11 @@ struct PackStoreAdds {
   uint32_t sources[GTAV_CUSTOM_PACK_MEMBER_KINDS];
 };
 static const uint32_t kPackStoreUnknownAdds[GTAV_CUSTOM_PACK_MEMBER_KINDS] = {48, 48, 48, 56, 56,
-                                                                             56, 7,  48, 6};
+                                                                              56, 7,  48, 6};
 
-static int pack_archive_source(int i) { return i == 0 ? 0 : g_pack.extra_archive_source[i - 1]; }
+static int pack_archive_source(int i) {
+  return i == 0 ? 0 : g_pack.extra_archive_source[i - 1];
+}
 
 // Only this load's archives and data rows count (g_pack_load_start): an earlier load's took their
 // slots already.
@@ -1393,10 +1398,9 @@ static int g_pack_adopted;  // the game thread took the set over (the worker fin
 static uint32_t adopt_pack_set(uint32_t action);  // after pack_archive_flags_at
 #endif
 
-static uint32_t register_pack() {
+uint32_t register_pack() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_REGISTER_PACK;
-  if (!gtav_custom_game_root_available())
-    return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
+  if (!gtav_custom_game_root_available()) return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
 
   // This load's archives are [first, count): every one for the first load, the appended packs'
   // for an additive one. Each range registers at most once.
@@ -1443,7 +1447,8 @@ static uint32_t register_pack() {
     }
   gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_SHELL,
                      "pack archive table count=%u capacity=%u free_slot=%u records=%u archives=%d",
-                     (unsigned)count, (unsigned)capacity, (unsigned)free_slot, records != 0, archives);
+                     (unsigned)count, (unsigned)capacity, (unsigned)free_slot, records != 0,
+                     archives);
   if (!records || adding <= 0 || free_slots < (uint32_t)adding || last_free >= capacity ||
       (uint32_t)count + (uint32_t)adding > capacity)
     return unavailable(action, "pack archive capacity gate refused");
@@ -1573,14 +1578,13 @@ static uint32_t adopt_pack_set(uint32_t action) {
   for (int r = 0; held && r < g_pack.spawn_count; ++r) {
     const uint32_t kind = g_pack.spawns[r].kind;
     if (kind == GTAV_CUSTOM_PACK_SPAWN_VEHICLE || kind == GTAV_CUSTOM_PACK_SPAWN_PED)
-      held = pack_model_known(pack_joaat(g_pack.spawns[r].model)) == 1;
+      held = pack_model_known(gtav_joaat(g_pack.spawns[r].model)) == 1;
   }
   if (!held) {
     for (int i = 0; i < GTAV_CUSTOM_PACK_ARCHIVE_CAP; ++i) g_rpf_indices[i] = -1;
     pack_override_note("pack adopt refused: the game no longer holds the recorded set");
     static char refusal[GTAV_FEATURE_MESSAGE_LEN];
-    snprintf(refusal, sizeof(refusal),
-             "%.32s already registered in this game; restart GTA",
+    snprintf(refusal, sizeof(refusal), "%.32s already registered in this game; restart GTA",
              g_pack.source_ids[0]);
     return unavailable(action, refusal);
   }
@@ -1607,10 +1611,11 @@ static int pack_archives_resident(int first = 0) {
 // One-shot REQUEST_STREAMED_TEXTURE_DICT of card `param`; the card follows the latest request.
 // Only once the archive's own streamable is resident (order verified on hardware: archive, then
 // member).
-static uint32_t request_pack_card(uint32_t param) {
+uint32_t request_pack_card(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_REQUEST_PACK_CARD;
   if (g_rpf_index < 0) return unavailable(action, "pack is not registered");
-  if (param >= (uint32_t)g_pack.card_count) return unavailable(action, "pack card index out of range");
+  if (param >= (uint32_t)g_pack.card_count)
+    return unavailable(action, "pack card index out of range");
   if (g_pack_cards_requested & (1u << param))
     return unavailable(action, "pack card request already attempted");
   if (!texture_action_is_stable_main_thread())
@@ -1635,7 +1640,7 @@ static uint32_t request_pack_card(uint32_t param) {
 // Request only each registered archive's own streamable (rpf module base + idx), which makes the
 // engine stream the archive header/TOC and re-parse it (0x315a2d0 normalized) without requesting
 // any member. On hardware: flags 0x0 -> 0x100002 -> 0x100001 within a few seconds.
-static uint32_t load_pack_archive() {
+uint32_t load_pack_archive() {
 #if defined(__ORBIS__)
   typedef void (*RequestObjectFn)(uintptr_t, uint32_t, uint32_t);
 #else
@@ -1682,21 +1687,6 @@ static uint32_t load_pack_archive() {
 
 // The sections: the engine lane (PS5, PS4), or the engine-less shell on any platform.
 #if !GTAV_MENU_CUSTOM_PACK_ENGINE || defined(__PROSPERO__) || defined(__ORBIS__)
-// Lowercase joaat, the engine's model / label / weapon name hash.
-[[gnu::noinline]] static uint32_t pack_joaat(const char* text) {
-  uint32_t hash = 0;
-  for (const char* p = text; *p; ++p) {
-    const char c = *p >= 'A' && *p <= 'Z' ? (char)(*p - 'A' + 'a') : *p;
-    hash += (uint8_t)c;
-    hash += hash << 10;
-    hash ^= hash >> 6;
-  }
-  hash += hash << 3;
-  hash ^= hash >> 11;
-  hash += hash << 15;
-  return hash;
-}
-
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
 #include "custom_pack_data.inc"
 #if defined(__ORBIS__)
@@ -1707,15 +1697,18 @@ static uint32_t load_pack_archive() {
 #else
 #include "custom_pack_shell.inc"
 #endif
+// These fragments use one another's definitions in this order; keep clang-format from sorting them.
+// clang-format off
 #include "custom_pack_hide.inc"
 #include "custom_pack_labels.inc"
 #include "custom_pack_select.inc"
 #include "custom_pack_autoload.inc"
+// clang-format on
 
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
 // Read-only: the archive streamable's word, the members registered from it ((idx << 16) | n), and
 // the re-parsed TOC (entry count and entry 1's 16 bytes).
-static uint32_t inspect_pack() {
+uint32_t inspect_pack() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_INSPECT_PACK;
   if (g_rpf_index < 0) return unavailable(action, "pack is not registered");
   if (!texture_action_is_stable_main_thread())
@@ -1742,10 +1735,10 @@ static uint32_t inspect_pack() {
   }
   for (int r = 0; r < g_pack.override_count; ++r) {
     const uint32_t global = g_override_globals[r];
-    pack_override_note("pack override %s g=%u h=0x%x fl=0x%x", g_pack.overrides[r].member,
-                       (unsigned)global,
-                       (unsigned)*(const volatile uint32_t*)(entries + (uintptr_t)global * 8u),
-                       (unsigned)*(const volatile uint32_t*)(entries + (uintptr_t)global * 8u + 4u));
+    pack_override_note(
+        "pack override %s g=%u h=0x%x fl=0x%x", g_pack.overrides[r].member, (unsigned)global,
+        (unsigned)*(const volatile uint32_t*)(entries + (uintptr_t)global * 8u),
+        (unsigned)*(const volatile uint32_t*)(entries + (uintptr_t)global * 8u + 4u));
   }
   const uint32_t archive_flags = pack_archive_flags(nullptr);
   gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_SHELL,
@@ -1817,10 +1810,10 @@ static uint32_t pack_revert_wait(uint32_t action, const char* member, uint32_t f
   return unavailable(action, named);
 }
 
-// Quick unload (PS4 attempt 061: a replaced Adder stayed cached for minutes after its last car was
-// gone). A row that is loaded but unused -- no loaded object depending on it (info flags & 0xfffc),
-// no references (store vt+0xd0, pack_override_refs) and no keep-resident reason (flags >> 16 &
-// 0xf1) -- is unloaded with the game's own RemoveObject (1.57 0x230f060 (manager, global); PS5
+// Quick unload (on PS4 a replaced Adder stayed cached for minutes after its last car was gone). A
+// row that is loaded but unused -- no loaded object depending on it (info flags & 0xfffc), no
+// references (store vt+0xd0, pack_override_refs) and no keep-resident reason (flags >> 16 & 0xf1)
+// -- is unloaded with the game's own RemoveObject (1.57 0x230f060 (manager, global); PS5
 // kRemoveObject (global)), the call the asset-store sweep makes under the same test (1.57
 // 0x29d58d0, PS5 fwAssetStore_RemoveAll 0x4b8f50 normalized 011). RemoveObject itself refuses a
 // loaded object a dependent counts on. Unloading a model releases its texture dictionary's
@@ -1832,7 +1825,8 @@ static void pack_revert_evict_unused(uintptr_t infos) {
 #if defined(__ORBIS__)
   typedef bool (*RemoveObjectFn)(uintptr_t, uint32_t);
   static const uint8_t kRemoveObjectBytes[] = GTAV_LANE_kRemoveObjectBytes;
-  if (memcmp((const void*)GTAV_LANE_kRemoveObject, kRemoveObjectBytes, sizeof(kRemoveObjectBytes))) {
+  if (memcmp((const void*)GTAV_LANE_kRemoveObject, kRemoveObjectBytes,
+             sizeof(kRemoveObjectBytes))) {
 #else
   typedef bool (*RemoveObjectFn)(uint32_t);  // custom_pack_world.inc pins kRemoveObject
   if (memcmp((const void*)kRemoveObject, kRemoveObjectBytes, sizeof(kRemoveObjectBytes))) {
@@ -1976,8 +1970,8 @@ static uint32_t revert_pack_override_rows(uint32_t* answer) {
     reverted += done;
   }
   const uint32_t entries = *(const volatile uint16_t*)kOverlayEntries;
-  pack_world_note("pack revert rows=%d/%d overlay entries %u->%u", reverted,
-                  g_pack.override_count, (unsigned)entries_before, (unsigned)entries);
+  pack_world_note("pack revert rows=%d/%d overlay entries %u->%u", reverted, g_pack.override_count,
+                  (unsigned)entries_before, (unsigned)entries);
   if (reverted != g_pack.override_count || entries + (uint32_t)plain != entries_before)
     return failed(action, "pack override revert did not take (see pack-notes)");
   char message[GTAV_FEATURE_MESSAGE_LEN];
@@ -1988,7 +1982,7 @@ static uint32_t revert_pack_override_rows(uint32_t* answer) {
 
 // The game-thread job (menu press, host pack-revert, or the wait's ask): one revert attempt, its
 // answer published for the worker's wait (pack_revert_tick).
-static uint32_t revert_pack_overrides() {
+uint32_t revert_pack_overrides() {
   uint32_t answer = PACK_REVERT_REFUSED;
   const uint32_t result = revert_pack_override_rows(&answer);
   __atomic_store_n(&g_revert_answer, answer, __ATOMIC_RELEASE);
@@ -2001,56 +1995,56 @@ static uint32_t pack_engine_refusal(uint32_t action) {
   return unavailable(action, GTAV_CUSTOM_PACK_ENGINE_REASON);
 }
 
-static uint32_t register_pack() {
+uint32_t register_pack() {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_REGISTER_PACK);
 }
 
-static uint32_t request_pack_card(uint32_t) {
+uint32_t request_pack_card(uint32_t) {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_REQUEST_PACK_CARD);
 }
 
-static uint32_t load_pack_archive() {
+uint32_t load_pack_archive() {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_ARCHIVE);
 }
 
-static uint32_t inspect_pack() {
+uint32_t inspect_pack() {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_INSPECT_PACK);
 }
 
-static uint32_t load_pack_data(uint32_t) {
+uint32_t load_pack_data(uint32_t) {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_DATA);
 }
 
-static uint32_t pump_pack_data() {
+uint32_t pump_pack_data() {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_PUMP_PACK_DATA);
 }
 
-static uint32_t load_pack_typ(uint32_t) {
+uint32_t load_pack_typ(uint32_t) {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_TYP);
 }
 
-static uint32_t add_pack_labels() {
+uint32_t add_pack_labels() {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_ADD_PACK_LABELS);
 }
 
-static uint32_t load_pack_map(uint32_t) {
+uint32_t load_pack_map(uint32_t) {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_MAP);
 }
 
-static uint32_t finish_pack_map(uint32_t) {
+uint32_t finish_pack_map(uint32_t) {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_FINISH_PACK_MAP);
 }
 
-static uint32_t load_pack_bounds(uint32_t) {
+uint32_t load_pack_bounds(uint32_t) {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_BOUNDS);
 }
 
 // Component rows name pack weapons and components, which come from the pack's data files.
-static uint32_t toggle_pack_component(uint32_t) {
+uint32_t toggle_pack_component(uint32_t) {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_COMPONENT);
 }
 
-static uint32_t revert_pack_overrides() {
+uint32_t revert_pack_overrides() {
   return pack_engine_refusal(GTAV_NATIVE_SHELL_ACTION_REVERT_PACK_OVERRIDES);
 }
 #endif
@@ -2061,107 +2055,115 @@ static uint32_t revert_pack_overrides() {
 #else
 #define GTAV_PACK_STUB_REASON "pack lane requires CUSTOM_PACKS=1 build"
 
-static uint32_t register_pack() {
+uint32_t register_pack() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_REGISTER_PACK, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t request_pack_card(uint32_t param) {
+uint32_t request_pack_card(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_REQUEST_PACK_CARD, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t load_pack_archive() {
+uint32_t load_pack_archive() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_ARCHIVE, GTAV_PACK_STUB_REASON);
 }
 #endif
 
 #ifdef GTAV_PACK_STUB_REASON
-static uint32_t inspect_pack() {
+uint32_t inspect_pack() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_INSPECT_PACK, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t load_pack_data(uint32_t param) {
+uint32_t load_pack_data(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_DATA, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t pump_pack_data() {
+uint32_t pump_pack_data() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_PUMP_PACK_DATA, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t load_pack_typ(uint32_t param) {
+uint32_t load_pack_typ(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_TYP, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t add_pack_labels() {
+uint32_t add_pack_labels() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_ADD_PACK_LABELS, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t load_pack_map(uint32_t param) {
+uint32_t load_pack_map(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_MAP, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t finish_pack_map(uint32_t param) {
+uint32_t finish_pack_map(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_FINISH_PACK_MAP, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t load_pack_bounds(uint32_t param) {
+uint32_t load_pack_bounds(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_BOUNDS, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t apply_pack_timecycle(uint32_t param) {
+uint32_t apply_pack_timecycle(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_APPLY_PACK_TIMECYCLE, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t play_pack_ptfx(uint32_t param) {
+uint32_t play_pack_ptfx(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_PLAY_PACK_PTFX, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t toggle_pack_component(uint32_t param) {
+uint32_t toggle_pack_component(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_COMPONENT, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t apply_pack_hide(uint32_t param) {
+uint32_t apply_pack_hide(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_PACK_HIDE, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t revert_pack_overrides() {
+uint32_t revert_pack_overrides() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_REVERT_PACK_OVERRIDES, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t start_pack_autoload() {
+uint32_t start_pack_autoload() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_PACK_AUTOLOAD, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t toggle_pack_active(uint32_t param) {
+uint32_t toggle_pack_active(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_ACTIVE, GTAV_PACK_STUB_REASON);
 }
 
-static uint32_t uninstall_pack(uint32_t param) {
+uint32_t uninstall_pack(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_UNINSTALL_PACK, GTAV_PACK_STUB_REASON);
 }
 
-static const char* pack_uninstall_value_label() { return ""; }
+const char* pack_uninstall_value_label() {
+  return "";
+}
 
-static void pack_autoload_tick() {}
+void pack_autoload_tick() {}
 
-__attribute__((unused)) static void pack_interior_diag_tick() {}
+__attribute__((unused)) void pack_interior_diag_tick() {}
 
-__attribute__((unused)) static int pack_interior_collision_ready() { return 1; }
+__attribute__((unused)) int pack_interior_collision_ready() {
+  return 1;
+}
 
-static int pack_map_place(uint32_t, int32_t*, int32_t*, int32_t*, const char**, int*) { return 0; }
+int pack_map_place(uint32_t, int32_t*, int32_t*, int32_t*, const char**, int*) {
+  return 0;
+}
 
-static int scene_pack_model(uint32_t, const char**, const char**, int*) { return 0; }
+int scene_pack_model(uint32_t, const char**, const char**, int*) {
+  return 0;
+}
 
 extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
   if (!rows || max < 1) return 0;
@@ -2176,7 +2178,9 @@ extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
 
 // native_bridge.cpp references these weakly. Define them here so a pack-free worker carries no
 // undefined weak imports: the injector resolves every import by name and fails closed on a miss.
-extern "C" const char* gtav_features_pack_footer(uint32_t, uint32_t) { return ""; }
+extern "C" const char* gtav_features_pack_footer(uint32_t, uint32_t) {
+  return "";
+}
 
 extern "C" int gtav_features_pack_vehicle_name(uint32_t, char* out, int size) {
   if (out && size > 0) out[0] = '\0';

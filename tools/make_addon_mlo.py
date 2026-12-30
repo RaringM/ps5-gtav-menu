@@ -60,12 +60,17 @@ from __future__ import annotations
 import argparse
 import json
 import struct
-import zlib
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gtavmenu_tools.hashes import joaat
-from gtavmenu_tools.meta_resource import Meta, joaat_cs, stored_deflate
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.asset_formats import inflate_to_end  # noqa: E402
+from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.meta_resource import Meta, joaat_cs, stored_deflate  # noqa: E402
 
 ARCHETYPE_STRUCTS = {joaat_cs(n): n for n in ("CBaseArchetypeDef", "CTimeArchetypeDef", "CMloArchetypeDef")}
 MAP_TYPES, ENTITY_DEF = joaat_cs("CMapTypes"), joaat_cs("CEntityDef")
@@ -137,9 +142,8 @@ def read_resource(resource: bytes) -> tuple[tuple[int, int, int], bytes]:
         raise MloError("not a loose RSC7 resource (extract the member with its 16-byte RSC7 header, --rsc7)")
     if version != 2 or ((sys_flags >> 28) << 4 | gfx_flags >> 28) != version:
         raise MloError(f"meta resources are version 2; header says {version} flags {sys_flags:#x}/{gfx_flags:#x}")
-    stream = zlib.decompressobj(-15)
-    payload = stream.decompress(resource[16:])
-    if not stream.eof or stream.unused_data:
+    payload = inflate_to_end(resource[16:])
+    if payload is None:
         raise MloError("payload does not raw-inflate to its end from offset 16")
     return (version, sys_flags, gfx_flags), payload
 

@@ -34,7 +34,11 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from gtavmenu_tools import retail_templates as rt
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import retail_templates as rt  # noqa: E402
 
 DEFAULT_CACHE = Path(__file__).resolve().parents[1] / "build/retail-templates"
 

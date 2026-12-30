@@ -40,9 +40,9 @@ uint32_t gtav_custom_pack_xml_grandchild_bound(const char* text, size_t size, co
 // in chunks): init with the list name (not copied; it must outlive the stream) and generation 1
 // (gtav_custom_pack_xml_list_bound) or 2 (..._grandchild_bound), feed every byte of the file in
 // order in pieces of any size, then finish. The result equals the one-buffer function's for the
-// same bytes (tests/test_custom_pack_xml_stream.py checks it over arbitrary splits). Both refuse an
-// element name longer than GTAV_CUSTOM_PACK_XML_NAME_KEEP bytes, so the stream's end-tag match
-// compares whole names.
+// same bytes (tests/runtime/test_custom_pack_xml_stream.py checks it over arbitrary splits). Both
+// refuse an element name longer than GTAV_CUSTOM_PACK_XML_NAME_KEEP bytes, so the stream's end-tag
+// match compares whole names.
 #define GTAV_CUSTOM_PACK_XML_DEPTH_MAX 64u
 #define GTAV_CUSTOM_PACK_XML_NAME_KEEP 48u
 typedef struct {

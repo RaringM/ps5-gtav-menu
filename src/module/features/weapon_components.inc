@@ -1,9 +1,10 @@
 // Weapons > Attachments "Component" (roadmap F4.3): fit or remove any component the equipped
 // weapon's meta lists, and the pack-weapon notes of Weapon Tint, Give Max Ammo and the give.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace AFTER
-// custom_rpf.inc (the pack lane's pack_weapon_* helpers, custom_pack_data.inc) and
-// weapon_attachments.inc (wattach_current_weapon, wattach_row_for, kWAttach). Not a standalone TU.
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features AFTER
+// weapon_attachments.inc (wattach_current_weapon, wattach_row_for, kWAttach). The pack lane's
+// pack_weapon_* queries (custom_pack_data.inc, in custom_packs.cpp) are declared in
+// features_internal.hpp; without the pack engine this file defines them. Not a standalone TU.
 //
 // The list belongs to the weapon in hand (GET_CURRENT_PED_WEAPON, worker-safe like Weapon Tint):
 // a pack weapon offers every component its own weapons.meta lists under <AttachPoints> (the pack's
@@ -18,14 +19,22 @@
 #if GTAV_MENU_ENABLE_CUSTOM_PACKS && GTAV_MENU_CUSTOM_PACK_ENGINE
 #define GTAV_WCOMP_PACK_LANE 1
 #else
-// No pack lane: no pack weapons.
-static int pack_weapon_spawn(uint32_t) { return -1; }
-[[maybe_unused]] static int pack_weapon_wheel_slot(uint32_t) { return -1; }
-static int pack_weapon_components(uint32_t, uint32_t*, char*, size_t, int, uint32_t*) {
+// No pack lane: no pack weapons (the queries features_internal.hpp declares).
+int pack_weapon_spawn(uint32_t) {
   return -1;
 }
-static int pack_weapon_hashes(uint32_t*, int) { return 0; }
-static int pack_weapon_tint_none(int) { return 0; }
+[[maybe_unused]] int pack_weapon_wheel_slot(uint32_t) {
+  return -1;
+}
+int pack_weapon_components(uint32_t, uint32_t*, char*, size_t, int, uint32_t*) {
+  return -1;
+}
+int pack_weapon_hashes(uint32_t*, int) {
+  return 0;
+}
+int pack_weapon_tint_none(int) {
+  return 0;
+}
 #endif
 
 // A pack-notes line (only with the pack lane: the weapons it names are pack weapons).
@@ -44,8 +53,9 @@ static int pack_weapon_tint_none(int) { return 0; }
 
 #define GTAV_WCOMP_MAX 16
 #define GTAV_WCOMP_AMMO_MAX 32  // pack weapons Give Max Ammo tops up
-#define GTAV_WCOMP_LABEL 18  // 17 characters + " (off)" fits the 24-byte list value (a default
-                             // part's " (default)" cuts the name instead)
+#define GTAV_WCOMP_LABEL \
+  18  // 17 characters + " (off)" fits the 24-byte list value (a default
+      // part's " (default)" cuts the name instead)
 
 static const char kWAttachSlotNames[GTAV_WATTACH_SLOT_COUNT][GTAV_WCOMP_LABEL] = {
     "Suppressor", "Scope", "Grip", "Extended Clip", "Flashlight",
@@ -72,10 +82,10 @@ static void wcomp_refresh() {
     memset(&g_wcomp, 0, sizeof(g_wcomp));
     g_wcomp.weapon = weapon;
     g_wcomp_pick = 0;
-    const int n = weapon ? pack_weapon_components(weapon, g_wcomp.hashes, &g_wcomp.labels[0][0],
-                                                  GTAV_WCOMP_LABEL, GTAV_WCOMP_MAX,
-                                                  &g_wcomp.defaults)
-                         : 0;
+    const int n = weapon
+                      ? pack_weapon_components(weapon, g_wcomp.hashes, &g_wcomp.labels[0][0],
+                                               GTAV_WCOMP_LABEL, GTAV_WCOMP_MAX, &g_wcomp.defaults)
+                      : 0;
     if (n >= 0) {
       g_wcomp.count = n;
     } else if (const struct WAttachRow* row = wattach_row_for(weapon)) {
@@ -96,8 +106,10 @@ static void wcomp_refresh() {
       // other entries' last seen state no longer holds.
       if (g_wcomp_done_has) g_wcomp.known = 0u;
       g_wcomp.known |= 1u << i;
-      if (g_wcomp_done_has) g_wcomp.on |= 1u << i;
-      else g_wcomp.on &= ~(1u << i);
+      if (g_wcomp_done_has)
+        g_wcomp.on |= 1u << i;
+      else
+        g_wcomp.on &= ~(1u << i);
     }
   }
 }
@@ -109,9 +121,9 @@ static void wcomp_refresh() {
   const uint32_t i = g_wcomp_pick % (uint32_t)g_wcomp.count;
   const uint32_t bit = 1u << i;
   const char* state = (g_wcomp.defaults & bit) ? " (default)"
-                      : !(g_wcomp.known & bit)  ? ""
-                      : (g_wcomp.on & bit)      ? " (on)"
-                                                : " (off)";
+                      : !(g_wcomp.known & bit) ? ""
+                      : (g_wcomp.on & bit)     ? " (on)"
+                                               : " (off)";
   // The state suffix always shows; a long name is cut to make room for it.
   snprintf(value, sizeof(value), "%.*s%s", (int)(sizeof(value) - 1u - strlen(state)),
            g_wcomp.labels[i], state);

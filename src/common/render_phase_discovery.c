@@ -119,7 +119,7 @@ int gtav_render_phase_discover_profile(const GtavRenderPhaseProfile* profile,
   walk.read = read;
   walk.context = context;
   walk.result = result;
-  for (size_t i = 0; i < 4; ++i) {
+  for (size_t i = 0; i < 4 && !profile->code_locked; ++i) {
     const GtavRenderPhaseFingerprint* fingerprint = &profile->fingerprints[i];
     if (check_bytes(&walk, fingerprint->address, fingerprint->bytes, fingerprint->size) != 0)
       return -1;
@@ -174,6 +174,7 @@ int gtav_render_phase_discover(GtavRenderPhaseRead read, void* context,
         sizeof((uint8_t[]){GTAV_RENDER_PHASE_GROUP2_DISPATCH_BYTES})},
        {GTAV_RENDER_PHASE_REGISTRATION_ADDR,
         {GTAV_RENDER_PHASE_REGISTRATION_BYTES},
-        sizeof((uint8_t[]){GTAV_RENDER_PHASE_REGISTRATION_BYTES})}}};
+        sizeof((uint8_t[]){GTAV_RENDER_PHASE_REGISTRATION_BYTES})}},
+      0};
   return gtav_render_phase_discover_profile(&profile, read, context, result);
 }

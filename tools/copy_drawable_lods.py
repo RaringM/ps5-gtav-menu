@@ -21,10 +21,11 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
-import resource_page_layout  # noqa: E402
-from fill_drawable_lods import drawables, unchanged  # noqa: E402
+from fill_drawable_lods import LodError, drawables, unchanged  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.meta_resource import stored_deflate  # noqa: E402
 from gtavmenu_tools.resource_view import SYS, Resource  # noqa: E402
+from gtavmenu_tools.resources import page_layout  # noqa: E402
 
 LISTS = (0x50, 0x58, 0x60, 0x68)
 MASKS = (0x80, 0x84, 0x88, 0x8C)
@@ -42,7 +43,7 @@ class Copier:
     def __init__(self, r: Resource, payload: bytearray, start: int, limit: int, allocator=None):
         self.r, self.payload, self.cursor, self.limit = r, payload, start, limit
         self.ranges: list[tuple[int, int]] = []
-        self.allocator = allocator  # resource_page_layout.TailAllocator for multi-page input
+        self.allocator = allocator  # page_layout.TailAllocator for multi-page input
 
     def alloc(self, size: int) -> int:
         if self.allocator:
@@ -52,7 +53,7 @@ class Copier:
             return at
         at = (self.cursor + ALIGN - 1) & ~(ALIGN - 1)
         if at + size > self.limit:
-            raise SystemExit(f"page budget exceeded at {at + size:#x} > {self.limit:#x}")
+            raise LodError(f"page budget exceeded at {at + size:#x} > {self.limit:#x}")
         self.cursor = at + size
         self.ranges.append((at, at + size))
         return at
@@ -72,7 +73,7 @@ class Copier:
         for offset in range(0, size - size % 8, 8):
             value = struct.unpack_from("<Q", self.payload, base + offset)[0]
             if SYS <= value < SYS + len(self.payload) and offset not in allowed:
-                raise SystemExit(f"unexpected pointer {value:#x} at +{offset:#x} of a copied block {new_pointer:#x}")
+                raise LodError(f"unexpected pointer {value:#x} at +{offset:#x} of a copied block {new_pointer:#x}")
 
     def vertex_buffer(self, vb: int) -> tuple[int, int]:
         r = self.r
@@ -109,14 +110,14 @@ class Copier:
         r = self.r
         bones, bone_count = r.u(geo, "<Q", 0x68), r.u(geo, "<H", 0x72)
         if bones and bones != geo + 0xA0:
-            raise SystemExit(f"geometry {geo:#x}: bone ids not inline")
+            raise LodError(f"geometry {geo:#x}: bone ids not inline")
         size = 0xA0 + (bone_count * 2 if bones else 0)
         new = self.copy(geo, size)
         self.check_pointers(new, 0xA0, {0x18, 0x38, 0x68, 0x78})
         vb, ib, vdata = r.u(geo, "<Q", 0x18), r.u(geo, "<Q", 0x38), r.u(geo, "<Q", 0x78)
         new_vb, new_vdata = self.vertex_buffer(vb)
         if vdata != r.u(vb, "<Q", 0x18):
-            raise SystemExit(f"geometry {geo:#x}: vertex data field differs from its buffer's data")
+            raise LodError(f"geometry {geo:#x}: vertex data field differs from its buffer's data")
         self.set_q(new, 0x18, new_vb)
         self.set_q(new, 0x78, new_vdata)
         self.set_q(new, 0x38, self.index_buffer(ib))
@@ -211,14 +212,14 @@ def too_large(args, needed: int) -> int:
     import fill_drawable_lods
 
     if args.no_fallback:
-        raise SystemExit(
-            f"deep copies need {needed / 2**20:.1f} MiB, past the paged bounds ({resource_page_layout.MAX_PAGES} "
-            f"pages, {resource_page_layout.MAX_PAGED_BYTES >> 20} MiB): keep the lower LODs empty "
+        raise LodError(
+            f"deep copies need {needed / 2**20:.1f} MiB, past the paged bounds ({page_layout.MAX_PAGES} "
+            f"pages, {page_layout.MAX_PAGED_BYTES >> 20} MiB): keep the lower LODs empty "
             "(convert-vehicle --lower-lods empty or auto)"
         )
     print(
         f"deep copies need {needed / 2**20:.1f} MiB, past the paged bounds "
-        f"({resource_page_layout.MAX_PAGES} pages, {resource_page_layout.MAX_PAGED_BYTES >> 20} MiB): "
+        f"({page_layout.MAX_PAGES} pages, {page_layout.MAX_PAGED_BYTES >> 20} MiB): "
         "own empty medium/low/very-low collections instead (fill_drawable_lods.py)"
     )
     saved = sys.argv
@@ -229,7 +230,8 @@ def too_large(args, needed: int) -> int:
         sys.argv = saved
 
 
-def main() -> int:
+@exit_on_tool_error
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", type=Path, required=True, help="converter output without LOD fill (e.g. a80.pft)")
     parser.add_argument("--output", type=Path, required=True)
@@ -237,17 +239,17 @@ def main() -> int:
     parser.add_argument(
         "--no-fallback", action="store_true", help="refuse past the paged bounds instead of empty collections"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     blob = args.input.read_bytes()
     r = Resource(blob)
     sys_flags, gfx_flags = struct.unpack_from("<II", blob, 8)
-    paged = len(resource_page_layout.pages_of(sys_flags)) > 1
+    paged = len(page_layout.pages_of(sys_flags)) > 1
     if r.header["graphicsBytes"] or ((sys_flags & 0xF0) != 0x10 and not paged):
         raise SystemExit("expected one system page (or a multi-page system region) and no graphics pages")
     if paged:  # route B: copies fill the last page's tail and new pages; no object crosses a page
         payload = bytearray(r.payload)
-        allocator = resource_page_layout.TailAllocator.after_used(payload, sys_flags, alignment=0x1000)
+        allocator = page_layout.TailAllocator.after_used(payload, sys_flags, alignment=0x1000)
         copier = Copier(r, payload, allocator.cursor, 0, allocator)
     else:
         new_flags = (sys_flags & ~0xF) | PAGE_SHIFT_16M
@@ -275,14 +277,14 @@ def main() -> int:
         return unchanged(blob, r, args.output)
     rehomed: list[tuple[int, int]] = []
     if paged:
-        info = r.u(SYS, "<Q", resource_page_layout.ROOT_INFO_POINTER) - SYS
-        old_info = (info, info + 16 + 8 * len(resource_page_layout.pages_of(sys_flags)))
+        info = r.u(SYS, "<Q", page_layout.ROOT_INFO_POINTER) - SYS
+        old_info = (info, info + 16 + 8 * len(page_layout.pages_of(sys_flags)))
         try:
             system, sizes = allocator.finish()
-        except resource_page_layout.PageBudgetError:
+        except page_layout.PageBudgetError:
             return too_large(args, len(payload))
         payload = bytearray(system)
-        new_flags = (sys_flags & 0xF0000000) | resource_page_layout.flags_for_pages(sizes)
+        new_flags = (sys_flags & 0xF0000000) | page_layout.flags_for_pages(sizes)
         new_size = len(payload)
         # finish() may re-home ResourcePagesInfo (new page count): its old bytes, the root pointer
         # and the new block are the only other allowed changes.

@@ -1,7 +1,7 @@
 // Weapons > Attachments: add/remove components (suppressor, scope, grip, extended clip, flashlight)
 // on the player's currently-equipped weapon.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace AFTER
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features AFTER
 // weapon_tint.inc (reuses stage_step, native_player_ped_id, ok/failed/unavailable, g_n + the invoke
 // helpers, GTAV_FEATURE_MESSAGE_LEN). Not a standalone TU.
 //
@@ -28,33 +28,38 @@ static const struct WAttachRow {
   uint32_t weapon;
   uint32_t comp[GTAV_WATTACH_SLOT_COUNT];  // supp, scope, grip, clip, flash (0 = unsupported)
 } kWAttach[] = {
-    {0x1b06d571u, {0x65ea7ebbu, 0u, 0u, 0xed265a1cu, 0x359b7aaeu}},          // PISTOL
-    {0x5ef9fec4u, {0xc304849au, 0u, 0u, 0xd67b4f2du, 0x359b7aaeu}},          // COMBATPISTOL
-    {0x22d8fe39u, {0xc304849au, 0u, 0u, 0x249a17d5u, 0x359b7aaeu}},          // APPISTOL
-    {0x99aeeb3bu, {0xa73d4664u, 0u, 0u, 0xd9d3ac92u, 0x359b7aaeu}},          // PISTOL50
-    {0xd205520eu, {0xc304849au, 0u, 0u, 0x64f9c62bu, 0x359b7aaeu}},          // HEAVYPISTOL
-    {0xbfd21232u, {0x65ea7ebbu, 0u, 0u, 0x7b0033b3u, 0u}},                   // SNSPISTOL
-    {0x083839c4u, {0xc304849au, 0u, 0u, 0x33ba12e8u, 0u}},                   // VINTAGEPISTOL
-    {0x13532244u, {0xa73d4664u, 0x9d2fbf29u, 0u, 0x10e6ba2bu, 0x359b7aaeu}}, // MICROSMG
-    {0x2be6766bu, {0xc304849au, 0x3cc6ba57u, 0u, 0x350966fbu, 0x7bc4cddcu}}, // SMG
-    {0xefe7e2dfu, {0xa73d4664u, 0x9d2fbf29u, 0u, 0xbb46e417u, 0x7bc4cddcu}}, // ASSAULTSMG
-    {0x0a3d4d34u, {0u, 0x9d2fbf29u, 0x0c164f53u, 0x334a5203u, 0x7bc4cddcu}}, // COMBATPDW
-    {0x61012683u, {0u, 0u, 0u, 0xeac8c270u, 0u}},                           // GUSENBERG
-    {0xbfefff6du, {0xa73d4664u, 0x9d2fbf29u, 0x0c164f53u, 0xb1214f9bu, 0x7bc4cddcu}}, // ASSAULTRIFLE
-    {0x83bf0278u, {0x837445aau, 0xa0d89c42u, 0x0c164f53u, 0x91109691u, 0x7bc4cddcu}}, // CARBINERIFLE
-    {0xc0a3098du, {0xa73d4664u, 0xa0d89c42u, 0x0c164f53u, 0x7c8bd10eu, 0x7bc4cddcu}}, // SPECIALCARBINE
-    {0xaf113f99u, {0x837445aau, 0xaa2c45b4u, 0u, 0x8ec1c979u, 0x7bc4cddcu}}, // ADVANCEDRIFLE
-    {0x7f229f94u, {0x837445aau, 0xaa2c45b4u, 0x0c164f53u, 0xb3688b0fu, 0x7bc4cddcu}}, // BULLPUPRIFLE
-    {0x624fe830u, {0u, 0u, 0u, 0x59ff9bf8u, 0u}},                           // COMPACTRIFLE
-    {0x05fc3c11u, {0xa73d4664u, 0xd2443ddcu, 0u, 0u, 0u}},                   // SNIPERRIFLE
-    {0x0c472fe2u, {0u, 0xd2443ddcu, 0u, 0u, 0u}},                           // HEAVYSNIPER
-    {0xc734385au, {0x837445aau, 0xa0d89c42u, 0x0c164f53u, 0xccfd2ac5u, 0x7bc4cddcu}}, // MARKSMANRIFLE
-    {0x1d073a89u, {0xe608b35eu, 0u, 0u, 0u, 0x7bc4cddcu}},                   // PUMPSHOTGUN
-    {0xe284c527u, {0u, 0u, 0u, 0x86bd7f72u, 0x7bc4cddcu}},                   // ASSAULTSHOTGUN
-    {0x9d61e50fu, {0x837445aau, 0u, 0u, 0u, 0x7bc4cddcu}},                   // BULLPUPSHOTGUN
-    {0x3aabbbaau, {0u, 0u, 0x0c164f53u, 0x971cf6fdu, 0x7bc4cddcu}},          // HEAVYSHOTGUN
-    {0x7fd62962u, {0u, 0xa0d89c42u, 0x0c164f53u, 0xd6c59cd6u, 0u}},          // COMBATMG
-    {0x9d07f764u, {0u, 0x3c00afedu, 0u, 0x82158b47u, 0u}},                   // MG
+    {0x1b06d571u, {0x65ea7ebbu, 0u, 0u, 0xed265a1cu, 0x359b7aaeu}},           // PISTOL
+    {0x5ef9fec4u, {0xc304849au, 0u, 0u, 0xd67b4f2du, 0x359b7aaeu}},           // COMBATPISTOL
+    {0x22d8fe39u, {0xc304849au, 0u, 0u, 0x249a17d5u, 0x359b7aaeu}},           // APPISTOL
+    {0x99aeeb3bu, {0xa73d4664u, 0u, 0u, 0xd9d3ac92u, 0x359b7aaeu}},           // PISTOL50
+    {0xd205520eu, {0xc304849au, 0u, 0u, 0x64f9c62bu, 0x359b7aaeu}},           // HEAVYPISTOL
+    {0xbfd21232u, {0x65ea7ebbu, 0u, 0u, 0x7b0033b3u, 0u}},                    // SNSPISTOL
+    {0x083839c4u, {0xc304849au, 0u, 0u, 0x33ba12e8u, 0u}},                    // VINTAGEPISTOL
+    {0x13532244u, {0xa73d4664u, 0x9d2fbf29u, 0u, 0x10e6ba2bu, 0x359b7aaeu}},  // MICROSMG
+    {0x2be6766bu, {0xc304849au, 0x3cc6ba57u, 0u, 0x350966fbu, 0x7bc4cddcu}},  // SMG
+    {0xefe7e2dfu, {0xa73d4664u, 0x9d2fbf29u, 0u, 0xbb46e417u, 0x7bc4cddcu}},  // ASSAULTSMG
+    {0x0a3d4d34u, {0u, 0x9d2fbf29u, 0x0c164f53u, 0x334a5203u, 0x7bc4cddcu}},  // COMBATPDW
+    {0x61012683u, {0u, 0u, 0u, 0xeac8c270u, 0u}},                             // GUSENBERG
+    {0xbfefff6du,
+     {0xa73d4664u, 0x9d2fbf29u, 0x0c164f53u, 0xb1214f9bu, 0x7bc4cddcu}},  // ASSAULTRIFLE
+    {0x83bf0278u,
+     {0x837445aau, 0xa0d89c42u, 0x0c164f53u, 0x91109691u, 0x7bc4cddcu}},  // CARBINERIFLE
+    {0xc0a3098du,
+     {0xa73d4664u, 0xa0d89c42u, 0x0c164f53u, 0x7c8bd10eu, 0x7bc4cddcu}},      // SPECIALCARBINE
+    {0xaf113f99u, {0x837445aau, 0xaa2c45b4u, 0u, 0x8ec1c979u, 0x7bc4cddcu}},  // ADVANCEDRIFLE
+    {0x7f229f94u,
+     {0x837445aau, 0xaa2c45b4u, 0x0c164f53u, 0xb3688b0fu, 0x7bc4cddcu}},  // BULLPUPRIFLE
+    {0x624fe830u, {0u, 0u, 0u, 0x59ff9bf8u, 0u}},                         // COMPACTRIFLE
+    {0x05fc3c11u, {0xa73d4664u, 0xd2443ddcu, 0u, 0u, 0u}},                // SNIPERRIFLE
+    {0x0c472fe2u, {0u, 0xd2443ddcu, 0u, 0u, 0u}},                         // HEAVYSNIPER
+    {0xc734385au,
+     {0x837445aau, 0xa0d89c42u, 0x0c164f53u, 0xccfd2ac5u, 0x7bc4cddcu}},  // MARKSMANRIFLE
+    {0x1d073a89u, {0xe608b35eu, 0u, 0u, 0u, 0x7bc4cddcu}},                // PUMPSHOTGUN
+    {0xe284c527u, {0u, 0u, 0u, 0x86bd7f72u, 0x7bc4cddcu}},                // ASSAULTSHOTGUN
+    {0x9d61e50fu, {0x837445aau, 0u, 0u, 0u, 0x7bc4cddcu}},                // BULLPUPSHOTGUN
+    {0x3aabbbaau, {0u, 0u, 0x0c164f53u, 0x971cf6fdu, 0x7bc4cddcu}},       // HEAVYSHOTGUN
+    {0x7fd62962u, {0u, 0xa0d89c42u, 0x0c164f53u, 0xd6c59cd6u, 0u}},       // COMBATMG
+    {0x9d07f764u, {0u, 0x3c00afedu, 0u, 0x82158b47u, 0u}},                // MG
 };
 
 // Per-slot staged Off/On, committed to the equipped weapon by Apply Attachments. Runtime-only (the
@@ -80,8 +85,6 @@ static const struct WAttachRow* wattach_row_for(uint32_t weapon) {
   return (has && weapon) ? weapon : 0u;
 }
 
-static int pack_weapon_spawn(uint32_t weapon);  // custom_pack_data.inc (or the no-pack stub)
-
 // Why the Quick Slots rows cannot serve `weapon`, or nullptr when they can (a retail weapon of
 // kWAttach) or no weapon is in hand. A pack weapon is never in the table: its parts are the
 // Component row's (Suppressor On on a pack weapon used to stage silently).
@@ -104,7 +107,7 @@ static uint32_t cycle_weapon_attachment(uint32_t action, int slot, uint32_t para
 
 // Footer of the Quick Slots rows (native_bridge.cpp item_description, through
 // gtav_features_pack_footer): the refusal for the weapon in hand, or "" (the static help). Worker.
-[[maybe_unused]] static const char* wattach_footer() {
+const char* wattach_footer() {
   const char* why = wattach_refusal(wattach_current_weapon(nullptr));
   return why ? why : "";
 }
@@ -124,8 +127,8 @@ static uint32_t wattach_refuse(uint32_t action, uint32_t weapon) {
 
 // Game thread: GIVE_WEAPON_COMPONENT_TO_PED (on) or REMOVE_WEAPON_COMPONENT_FROM_PED (off). One
 // call site for both (the invoke wrappers are large).
-[[gnu::noinline]] static void weapon_component_set(int ped, uint32_t weapon,
-                                                           uint32_t component, int on) {
+[[gnu::noinline]] static void weapon_component_set(int ped, uint32_t weapon, uint32_t component,
+                                                   int on) {
   invoke_void(on ? g_n.give_weapon_component_to_ped : g_n.remove_weapon_component_from_ped, ped,
               weapon, component);
 }
@@ -134,8 +137,8 @@ static uint32_t wattach_refuse(uint32_t action, uint32_t weapon) {
 // COMPONENT, then GIVE_ / REMOVE_WEAPON_COMPONENT_TO/FROM_PED). Returns whether the weapon has it
 // afterwards; *had gets the state before. Shared by Component (weapon_components.inc) and the
 // Custom Packs component rows (toggle_pack_component).
-[[gnu::noinline]] static int weapon_component_flip(int ped, uint32_t weapon,
-                                                           uint32_t component, int* had) {
+[[gnu::noinline]] int weapon_component_flip(int ped, uint32_t weapon, uint32_t component,
+                                            int* had) {
   int state[2] = {0, 0};
   // One HAS call site (the invoke wrappers are large): HAS, then GIVE or REMOVE, then HAS.
 #if defined(__clang__)

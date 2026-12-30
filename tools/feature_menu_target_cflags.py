@@ -14,8 +14,8 @@ The gateway bytes are computed from the manifest's brokerExpectedBytesCompact
 (stolen prologue) and playerPedAnchor, replacing the RIP-relative mov with an
 absolute mov from the anchor address.
 
-Usage from make:
-    FEATURE_MENU_TARGET_CFLAGS := $(shell $(PYTHON) tools/feature_menu_target_cflags.py --target $(GTAV_TARGET))
+make reads both forms (with and without --include-preview) from the target fragment that
+tools/target_build_config.py --make-fragment writes.
 """
 
 from __future__ import annotations
@@ -24,7 +24,11 @@ import argparse
 import sys
 from pathlib import Path
 
-from gtavmenu_tools.target_profile import load_manifest
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.target_profile import load_manifest  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TARGETS_DIR = REPO_ROOT / "data" / "targets"
@@ -47,11 +51,6 @@ NATIVE_CFLAGS = {
     "disableControlAction": "GTAV_MENU_DEFAULT_NATIVE_DISABLE_CONTROL_ACTION",
 }
 PREVIEW_NATIVE_CFLAGS = {"drawSprite": "GTAV_MENU_DEFAULT_NATIVE_DRAW_SPRITE"}
-GLYPH_NATIVE_CFLAGS = {
-    **PREVIEW_NATIVE_CFLAGS,
-    "hasStreamedTextureDictLoaded": "GTAV_MENU_DEFAULT_NATIVE_HAS_STREAMED_TEXTURE_DICT_LOADED",
-    "requestStreamedTextureDict": "GTAV_MENU_DEFAULT_NATIVE_REQUEST_STREAMED_TEXTURE_DICT",
-}
 
 
 def _int(s: str | int) -> int:
@@ -110,7 +109,7 @@ def _native_addresses(source: Path) -> dict[str, int]:
     return result
 
 
-def target_cflags(stem: str, *, include_preview: bool = False, include_glyphs: bool = False) -> list[str]:
+def target_cflags(stem: str, *, include_preview: bool = False) -> list[str]:
     path = TARGETS_DIR / f"{stem}.json"
     if not path.is_file():
         raise FileNotFoundError(f"target manifest not found: {path}")
@@ -129,16 +128,12 @@ def target_cflags(stem: str, *, include_preview: bool = False, include_glyphs: b
         f"-DGTAV_FRAME_HOOK_STOLEN_BYTES={_hex_list(stolen)}",
         f"-DGTAV_FRAME_HOOK_GATEWAY_BYTES={_hex_list(gateway)}",
     ]
-    # Build-specific game-thread TLS layout (see include/gtavmenu/tls_layout.h). Both
-    # offsets move together between builds (01.005.000: -0x130/+0x188, 01.010.002:
-    # -0x140/+0x198) and are derived offline from the decrypted eboot, then pinned in the target
-    # manifest. When the manifest pins a row, bake it in; otherwise the header default applies.
+    # Build-specific game-thread TLS slot (see include/gtavmenu/tls_layout.h): -0x130 on
+    # 01.005.000, -0x140 on 01.010.002, derived offline from the decrypted eboot and pinned in the
+    # target manifest. When the manifest pins it, bake it in; otherwise the header default applies.
     tls_offset = loader.get("tlsGameCtxOffset")
     if tls_offset is not None:
         flags.append(f"-DGTAV_TLS_GAME_CTX_OFFSET={_int(tls_offset)}u")
-    ctx_thread_offset = loader.get("tlsCtxNativeThreadOffset")
-    if ctx_thread_offset is not None:
-        flags.append(f"-DGTAV_TLS_CTX_NATIVE_THREAD_OFFSET={_int(ctx_thread_offset)}u")
     native_input = profile["nativeAddresses"]
     if not isinstance(native_input, dict):
         raise ValueError("validated target profile lacks native address input")
@@ -146,8 +141,6 @@ def target_cflags(stem: str, *, include_preview: bool = False, include_glyphs: b
     selected = dict(NATIVE_CFLAGS)
     if include_preview:
         selected.update(PREVIEW_NATIVE_CFLAGS)
-    if include_glyphs:
-        selected.update(GLYPH_NATIVE_CFLAGS)
     for macro in selected.values():
         name = macro.removeprefix("GTAV_MENU_DEFAULT_NATIVE_")
         if name not in addresses:
@@ -181,18 +174,13 @@ def target_cflags(stem: str, *, include_preview: bool = False, include_glyphs: b
     return flags
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--target", required=True, help="target manifest stem (e.g. ppsa04264-01.010.002)")
     ap.add_argument("--include-preview", action="store_true", help="emit the vehicle-preview sprite native")
-    ap.add_argument("--include-glyphs", action="store_true", help="emit sprite and texture-dictionary natives")
     args = ap.parse_args(argv)
     try:
-        flags = target_cflags(
-            args.target,
-            include_preview=args.include_preview,
-            include_glyphs=args.include_glyphs,
-        )
+        flags = target_cflags(args.target, include_preview=args.include_preview)
     except Exception as exc:
         print(f"feature_menu_target_cflags: {exc}", file=sys.stderr)
         return 1

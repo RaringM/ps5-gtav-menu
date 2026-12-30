@@ -74,6 +74,48 @@ def page_bytes(flags: int) -> int:
     return units * (512 << (flags & 15))
 
 
+# PC RSC7 page-size classes (flag bit shift, field width), largest pages first: base << 8 down to base << 0
+# for base = 512 << (flags & 15).
+PAGE_FIELDS = ((4, 1), (5, 2), (7, 4), (11, 6), (17, 7), (24, 1), (25, 1), (26, 1), (27, 1))
+
+
+def page_sizes(flags: int) -> list[int]:
+    """Largest-first page sizes of the low 28 RSC7 flag bits."""
+    return [
+        (512 << (flags & 15)) << (8 - rank)
+        for rank, (shift, width) in enumerate(PAGE_FIELDS)
+        for _ in range((flags >> shift) & ((1 << width) - 1))
+    ]
+
+
+def page_flags(sizes: list[int], *, largest_base: bool = False) -> int | None:
+    """Low 28 flag bits for a largest-first page list, or None when no flags express it.
+
+    The smallest base that expresses the list wins (what retail resources use); with LARGEST_BASE the
+    largest one does."""
+    for nibble in range(15, -1, -1) if largest_base else range(16):
+        base, flags = 512 << nibble, nibble
+        for rank, (shift, width) in enumerate(PAGE_FIELDS):
+            count = sizes.count(base << (8 - rank))
+            if count >= 1 << width:
+                break
+            flags |= count << shift
+        else:
+            if page_sizes(flags) == sizes:
+                return flags
+    return None
+
+
+def next_pow2(value: int) -> int:
+    """The smallest power of two >= VALUE (1 for VALUE <= 1)."""
+    return 1 << max(0, (value - 1).bit_length())
+
+
+def align_up(value: int, alignment: int) -> int:
+    """VALUE rounded up to a multiple of ALIGNMENT, a power of two."""
+    return (value + alignment - 1) & -alignment
+
+
 def resource_header(data: bytes) -> dict:
     if len(data) < 16 or data[:4] != b"RSC7":
         raise AssetError("expected a complete RSC7 resource header")
@@ -95,6 +137,31 @@ def decode_resource(data: bytes, limit: int) -> tuple[dict, bytes]:
     if not size:
         raise AssetError("resource declares no pages")
     return header, inflate_raw(data[16:], size, limit, allow_adler32=True)
+
+
+def inflate_to_end(data: bytes) -> bytes | None:
+    """DATA's raw-deflate stream inflated, or None unless the stream ends exactly at the end of DATA.
+
+    A zlib.error from a corrupt stream propagates; the caller raises its own refusal for None."""
+    stream = zlib.decompressobj(-15)
+    payload = stream.decompress(data)
+    return payload if stream.eof and not stream.unused_data else None
+
+
+def read_loose_rsc7(blob: bytes, label: str, error: type[Exception]) -> tuple[bytes, bytes]:
+    """(16-byte RSC7 header, inflated payload) of a loose resource; a tool passes the ERROR class it refuses with."""
+    if blob[:4] != b"RSC7" or len(blob) < 17:
+        raise error(f"{label}: not a loose RSC7 resource")
+    payload = inflate_to_end(blob[16:])
+    if payload is None:
+        raise error(f"{label}: payload does not raw-inflate to its end")
+    return blob[:16], payload
+
+
+def write_loose_rsc7(header: bytes, payload: bytes) -> bytes:
+    """A loose resource: the 16-byte RSC7 HEADER and PAYLOAD raw-deflated at level 9."""
+    deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return header + deflate.compress(payload) + deflate.flush()
 
 
 def gxt2_entries(data: bytes, limits: Limits) -> list[tuple[int, str]]:

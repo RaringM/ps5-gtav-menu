@@ -100,6 +100,60 @@
       "method": "non-address-unchanged"
     },
     {
+      "name": "kStoreSlotsOffset",
+      "file": "custom_engine.inc",
+      "value": "0x40",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreFlagsOffset",
+      "file": "custom_engine.inc",
+      "value": "0x48",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreSizeOffset",
+      "file": "custom_engine.inc",
+      "value": "0x50",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreStrideOffset",
+      "file": "custom_engine.inc",
+      "value": "0x54",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreFirstFreeOffset",
+      "file": "custom_engine.inc",
+      "value": "0x58",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreUsedOffset",
+      "file": "custom_engine.inc",
+      "value": "0x60",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreMapNodesOffset",
+      "file": "custom_engine.inc",
+      "value": "0x78",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreMapHeadsOffset",
+      "file": "custom_engine.inc",
+      "value": "0x80",
+      "method": "non-address-unchanged"
+    },
+    {
+      "name": "kStoreMapCountOffset",
+      "file": "custom_engine.inc",
+      "value": "0x88",
+      "method": "non-address-unchanged"
+    },
+    {
       "name": "kDataFileInterfaces",
       "file": "custom_pack_data.inc",
       "line": 11,

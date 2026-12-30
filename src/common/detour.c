@@ -136,40 +136,11 @@ static int write_jump_patch(uintptr_t address, size_t patch_len, const uint8_t* 
   return 0;
 }
 
-static int write_jump_patch_prevalidated(GtavDetour* detour, const uint8_t* jump) {
-  if (!detour || !detour->address || !jump || detour->length != 16u ||
-      (detour->address & 0x0fu) != 0) {
-    return -1;
-  }
-
-  memcpy(detour->patched, jump, detour->length);
-  if (cmpxchg16b_store(detour->address, detour->original, detour->patched) != 0) {
-    gtav_logf("prevalidated atomic detour install failed at 0x%llx len=%llu",
-              (unsigned long long)detour->address, (unsigned long long)detour->length);
-    return -1;
-  }
-  __builtin___clear_cache((char*)detour->address, (char*)(detour->address + detour->length));
-  return 0;
-}
-
 static int restore_jump_patch(GtavDetour* detour) {
   uint8_t current[16];
 
   if (!detour || !detour->address || !detour->length) {
     return -1;
-  }
-
-  if (detour->prevalidated_no_read) {
-    if ((detour->address & 0x0fu) != 0 || detour->length != 16u) {
-      return -1;
-    }
-    if (cmpxchg16b_store(detour->address, detour->patched, detour->original) != 0) {
-      gtav_logf("prevalidated atomic detour restore failed at 0x%llx len=%llu",
-                (unsigned long long)detour->address, (unsigned long long)detour->length);
-      return -1;
-    }
-    __builtin___clear_cache((char*)detour->address, (char*)(detour->address + detour->length));
-    return 0;
   }
 
   if ((detour->address & 0x0fu) == 0 && detour->length >= GTAV_MENU_DETOUR_JUMP_LEN) {
@@ -454,134 +425,6 @@ int gtav_detour_install_abs_jump(GtavDetour* detour, uintptr_t address, void* de
   return 0;
 }
 
-int gtav_detour_install_abs_jump_prevalidated(GtavDetour* detour, uintptr_t address,
-                                              void* destination, size_t patch_len,
-                                              const uint8_t* original, size_t original_len,
-                                              int dry_run) {
-  uint8_t jump[GTAV_MENU_DETOUR_MAX_LEN];
-
-  if (!detour || !address || !destination || !original) return -1;
-  if (patch_len != 16u || patch_len > GTAV_MENU_DETOUR_MAX_LEN) return -1;
-  if ((address & 0x0fu) != 0) return -1;
-  if (original_len < patch_len) return -1;
-
-  memset(detour, 0, sizeof(*detour));
-  memcpy(detour->original, original, patch_len);
-  detour->address = address;
-  detour->length = patch_len;
-  detour->prevalidated_no_read = 1;
-
-  if (dry_run) {
-    gtav_logf("prevalidated detour dry-run passed at 0x%llx len=%llu dest=%p",
-              (unsigned long long)address, (unsigned long long)patch_len, destination);
-    return 0;
-  }
-
-  if (gtav_detour_encode_abs_jump(jump, patch_len, destination) != 0) {
-    return -1;
-  }
-
-  if (protect_range(address, patch_len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-    return -1;
-  }
-
-  if (write_jump_patch_prevalidated(detour, jump) != 0) {
-    protect_range(address, patch_len, PROT_READ | PROT_EXEC);
-    return -1;
-  }
-
-  if (protect_range(address, patch_len, PROT_READ | PROT_EXEC) != 0) {
-    return -1;
-  }
-
-  detour->installed = 1;
-  gtav_logf("prevalidated detour installed at 0x%llx len=%llu dest=%p", (unsigned long long)address,
-            (unsigned long long)patch_len, destination);
-  return 0;
-}
-
-int gtav_detour_install_trampoline(GtavDetour* detour, uintptr_t address, void* destination,
-                                   size_t patch_len, const uint8_t* expected, size_t expected_len,
-                                   void** original_out) {
-  uint8_t jump[GTAV_MENU_DETOUR_MAX_LEN];
-  size_t gateway_len = patch_len + GTAV_MENU_DETOUR_JUMP_LEN;
-  void* gateway;
-
-  if (original_out) {
-    *original_out = NULL;
-  }
-  if (!detour || !address || !destination) return -1;
-  if (patch_len < GTAV_MENU_DETOUR_JUMP_LEN || patch_len > GTAV_MENU_DETOUR_MAX_LEN) return -1;
-  if (expected_len && expected_len > patch_len) return -1;
-
-  memset(detour, 0, sizeof(*detour));
-
-  if (gtav_detour_validate(address, expected, expected_len) != 0) {
-    gtav_logf("trampoline validation failed at 0x%llx", (unsigned long long)address);
-    return -1;
-  }
-
-  memcpy(detour->original, (const void*)address, patch_len);
-  detour->address = address;
-  detour->length = patch_len;
-
-  if (gtav_detour_stolen_window_is_safe(detour->original, patch_len) != 0) {
-    gtav_logf("trampoline stolen window unsafe at 0x%llx len=%llu", (unsigned long long)address,
-              (unsigned long long)patch_len);
-    return -1;
-  }
-
-  gateway = mmap(NULL, gateway_len, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS,
-                 -1, 0);
-  if (gateway == MAP_FAILED) {
-    gtav_logf("trampoline gateway mmap failed len=%llu errno=%d", (unsigned long long)gateway_len,
-              errno);
-    return -1;
-  }
-
-  if (gtav_detour_build_gateway((uint8_t*)gateway, gateway_len, address, detour->original,
-                                patch_len) != 0) {
-    munmap(gateway, gateway_len);
-    return -1;
-  }
-  __builtin___clear_cache((char*)gateway, (char*)gateway + gateway_len);
-  if (protect_range((uintptr_t)gateway, gateway_len, PROT_READ | PROT_EXEC) != 0) {
-    munmap(gateway, gateway_len);
-    return -1;
-  }
-
-  if (gtav_detour_encode_abs_jump(jump, patch_len, destination) != 0) {
-    munmap(gateway, gateway_len);
-    return -1;
-  }
-
-  if (protect_range(address, patch_len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-    munmap(gateway, gateway_len);
-    return -1;
-  }
-
-  if (write_jump_patch(address, patch_len, detour->original, jump) != 0) {
-    protect_range(address, patch_len, PROT_READ | PROT_EXEC);
-    munmap(gateway, gateway_len);
-    return -1;
-  }
-
-  if (protect_range(address, patch_len, PROT_READ | PROT_EXEC) != 0) {
-    munmap(gateway, gateway_len);
-    return -1;
-  }
-
-  detour->gateway = gateway;
-  detour->gateway_length = gateway_len;
-  detour->installed = 1;
-  if (original_out) {
-    *original_out = gateway;
-  }
-  gtav_logf("trampoline detour installed at 0x%llx len=%llu dest=%p gateway=%p",
-            (unsigned long long)address, (unsigned long long)patch_len, destination, gateway);
-  return 0;
-}
-
 static void publish_original_gateway(GtavDetourPublishOriginalFn publish_original,
                                      void* publish_context, void** original_out, void* gateway) {
   if (original_out) {
@@ -645,22 +488,6 @@ int gtav_detour_prepare_trampoline_prevalidated(GtavDetour* detour, uintptr_t ad
   return 0;
 }
 
-int gtav_detour_probe_patch_protection(uintptr_t address, size_t patch_len) {
-  if (!address) return -1;
-  if (patch_len < GTAV_MENU_DETOUR_JUMP_LEN || patch_len > GTAV_MENU_DETOUR_MAX_LEN) return -1;
-
-  if (protect_range(address, patch_len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-    return -1;
-  }
-  if (protect_range(address, patch_len, PROT_READ | PROT_EXEC) != 0) {
-    return -1;
-  }
-
-  gtav_logf("patch protection probe passed at 0x%llx len=%llu", (unsigned long long)address,
-            (unsigned long long)patch_len);
-  return 0;
-}
-
 static int gtav_detour_install_trampoline_prevalidated_impl(
     GtavDetour* detour, uintptr_t address, void* destination, size_t patch_len,
     const uint8_t* original, size_t original_len, GtavDetourPublishOriginalFn publish_original,
@@ -716,14 +543,6 @@ static int gtav_detour_install_trampoline_prevalidated_impl(
             (unsigned long long)address, (unsigned long long)patch_len, destination,
             detour->gateway);
   return 0;
-}
-
-int gtav_detour_install_trampoline_prevalidated(GtavDetour* detour, uintptr_t address,
-                                                void* destination, size_t patch_len,
-                                                const uint8_t* original, size_t original_len,
-                                                void** original_out) {
-  return gtav_detour_install_trampoline_prevalidated_impl(
-      detour, address, destination, patch_len, original, original_len, NULL, NULL, original_out);
 }
 
 int gtav_detour_install_trampoline_prevalidated_publish(

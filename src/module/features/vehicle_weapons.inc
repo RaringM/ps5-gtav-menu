@@ -219,8 +219,8 @@ static uint32_t give_weapon_single(uint32_t hash) {
     uint32_t current = 0u;
     invoke_return<int>(g_n.get_current_ped_weapon, ped, &current, 1);
     char line[GTAV_FEATURE_MESSAGE_LEN];
-    snprintf(line, sizeof(line), "GTAVMenu pack weapon given 0x%08x current=0x%08x",
-             (unsigned)hash, (unsigned)current);
+    snprintf(line, sizeof(line), "GTAVMenu pack weapon given 0x%08x current=0x%08x", (unsigned)hash,
+             (unsigned)current);
     gtav_worker_klog(line);
     given = weapon_given_note(hash);
   }
@@ -282,4 +282,3 @@ static uint32_t give_max_ammo() {
   give_max_ammo_extra(ped);  // the weapon in hand and the pack weapons (weapon_components.inc)
   return ok(action, "max ammo given");
 }
-

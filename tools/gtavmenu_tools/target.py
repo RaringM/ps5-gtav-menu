@@ -7,7 +7,7 @@ these were copied by hand into make/targets.mk, menu-ctl.sh, and ~7 Python tools
 after a game update you had to edit them all in lockstep or the tools would
 disagree (some refuse, the loader injects stale addresses -> crash). This module
 reads the manifests once so the Python side has ONE place to change, and
-``tests/test_target_pin_single_source.py`` guards that the C/make/shell mirrors
+``tests/policy/test_target_pin_single_source.py`` guards that the C/make/shell mirrors
 still agree with it.
 
 Multiple supported builds are expressed as multiple manifests. A manifest must be
@@ -17,7 +17,7 @@ eboot) before its addresses may be consumed; a manifest with
 must not feed the loader's build-pin table or any address consumers. The loader
 auto-detects the running build at inject time from the pinned builds it was built
 with, and cleanly reports unsupported builds (see src/payload_loader/main.c and
-devtools/generators/emit_loader_pins.py).
+tools/generators/emit_loader_pins.py).
 
 To re-pin for a new game build: add the manifest, derive the machine addresses
 from the new eboot, fill loader/liveMapping/nativeBridge, re-run the emitter +
@@ -83,14 +83,13 @@ def is_lfs_pointer(path: Path) -> bool:
 def native_addresses_header(stem: str | None = None) -> Path:
     """The generated native-address header a build of `stem` compiles against.
 
-    Mirrors make/config.mk: a per-target header when one exists
-    (``native_addresses_<stem>_generated.h``), else the original unsuffixed file. Mirror guards need
-    this, because reading the unsuffixed header unconditionally compares one build's addresses against
-    another build's manifest as soon as the default target moves.
+    Every target's header is ``native_addresses_<stem>_generated.h``, the name its manifest's
+    ``build.nativeAddresses.header`` gives make/config.mk. Mirror guards need this, because reading
+    one fixed header compares one build's addresses against another build's manifest as soon as the
+    default target moves.
     """
     stem = stem or DEFAULT_MANIFEST_STEM
-    per_target = REPO_ROOT / "include/gtavmenu" / f"native_addresses_{stem}_generated.h"
-    return per_target if per_target.is_file() else REPO_ROOT / "include/gtavmenu/native_addresses_generated.h"
+    return REPO_ROOT / "include/gtavmenu" / f"native_addresses_{stem}_generated.h"
 
 
 def manifest_path(stem: str | None = None) -> Path:
@@ -104,16 +103,8 @@ def manifest_path(stem: str | None = None) -> Path:
 
 
 def all_manifest_paths() -> list[Path]:
-    """Every supported-build manifest (excludes the dev-unknown template)."""
-    paths = []
-    for path in sorted(TARGETS_DIR.glob("*.json")):
-        try:
-            manifest = read_json(path)
-        except (OSError, ValueError):
-            continue
-        if isinstance(manifest.get("titleId"), str) and isinstance(manifest.get("contentVersion"), str):
-            paths.append(path)
-    return paths
+    """Every supported-build manifest."""
+    return sorted(TARGETS_DIR.glob("*.json"))
 
 
 def all_manifests() -> list[dict]:
@@ -192,7 +183,7 @@ PLAYER_PED_ANCHOR: int = parse_int(_LOADER["playerPedAnchor"])
 PED_OFFSET: int = parse_int(_LOADER["playerPedOffset"])
 
 # Pre-inject version signature (GET_FRAME_COUNT handler) + frame-hook target
-# (PLAYER_PED_ID handler). Both also live in native_addresses_generated.h.
+# (PLAYER_PED_ID handler). Both also live in the target's native_addresses_<stem>_generated.h.
 VERSION_SIGNATURE_ADDR: int = parse_int(_LOADER["versionSignatureAddr"])
 # The rest of the loader's single-pin contract, so mirror guards read one source instead of
 # re-parsing the manifest (or hardcoding one build's literals, which silently rot when the default
@@ -221,7 +212,7 @@ def foreground_matches(title_id: str | None, app_version: str | None) -> bool:
 def pinned_build_pins() -> list[dict]:
     """Loader build-pin rows for every *pinned* target manifest, in path order.
 
-    The loader table (devtools/generators/emit_loader_pins.py) is generated from these rows;
+    The loader table (tools/generators/emit_loader_pins.py) is generated from these rows;
     pending manifests are version evidence only and never contribute a row.
     """
     pins = []

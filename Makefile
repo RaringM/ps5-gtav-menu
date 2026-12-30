@@ -1,14 +1,14 @@
 # GTAV Menu build.
 #
 #   make/config.mk      tunable variables (target, console address, ports, feature knobs)
-#   make/profiles/      named production/smoke feature profiles
+#   make/profiles/      named production/smoke feature profiles and the watch/persist overlay
 #   make/flags.mk       build directories, compiler flags and source lists
 #   make/targets.mk     build, packaging and verification rules (includes make/universal.mk)
 #   make/ps4-plugin.mk  the PS4 Legacy plugin (make ps4-plugin, ps4-plugin-package, ps4-plugin-release)
 #
 # config.mk must precede the toolchain include (it sets PS5_PAYLOAD_SDK and the
 # values prospero.mk consumes); flags.mk must follow it (CFLAGS uses WARNINGS and
-# INCLUDES from prospero.mk); targets.mk comes last and holds the default goal.
+# INCLUDES from prospero.mk); targets.mk comes last and holds the default goal (`make help`).
 
 include make/config.mk
 include make/profiles/$(GTAV_BUILD_PROFILE).mk

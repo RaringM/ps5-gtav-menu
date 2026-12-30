@@ -25,6 +25,14 @@ RETAIL_EXTRA = {"kit": {999}, "light": set(), "siren": set()}
 APPEND = {"kit": 0xFFFF, "light": 0xFF, "siren": 0xFF}
 CARCOLS = "CARCOLS_FILE"
 VARIATION = "VEHICLE_VARIATION_FILE"
+# The PS4 plugin's pack lane cannot grow the game's mod-kit table and refuses a CARCOLS_FILE row that
+# would add a kit to a full one (custom_pack_data.inc pack_carcols_gate). Retail fills it: CUSA00419
+# 01.56 read 602/602 when attempt 080 was refused with "Carcols kits unsupported on PS4".
+PS4_TARGETS = ("cusa00411-01.57", "cusa00419-01.56")
+PS4_KIT_REFUSAL = (
+    "the PS4 plugin refuses pack mod kits (it cannot grow the game's kit table, which retail fills: "
+    "01.56 602/602); convert without --mod-kit and drop the carcols <Kits> items"
+)
 
 
 @dataclass
@@ -50,8 +58,7 @@ def _ids(root: ET.Element, array: str) -> list[int]:
     return out
 
 
-def read_keys(type_name: str, blob: bytes) -> CarcolsKeys:
-    """The keys of one data file (raises ValueError when it is not XML)."""
+def _root(blob: bytes) -> ET.Element:
     try:
         text = blob.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -59,9 +66,14 @@ def read_keys(type_name: str, blob: bytes) -> CarcolsKeys:
     if "<!" in text.replace("<!--", ""):  # DOCTYPE/ENTITY/CDATA: the worker refuses them too
         raise ValueError("not plain XML (declarations or CDATA)")
     try:
-        root = ET.fromstring(text)
+        return ET.fromstring(text)
     except ET.ParseError as exc:
         raise ValueError(f"not XML: {exc}") from exc
+
+
+def read_keys(type_name: str, blob: bytes) -> CarcolsKeys:
+    """The keys of one data file (raises ValueError when it is not XML)."""
+    root = _root(blob)
     keys = CarcolsKeys()
     if type_name == CARCOLS:
         keys.kits, keys.lights, keys.sirens = _ids(root, "Kits"), _ids(root, "Lights"), _ids(root, "Sirens")
@@ -73,6 +85,25 @@ def read_keys(type_name: str, blob: bytes) -> CarcolsKeys:
                 if re.fullmatch(r"\d+", value):
                     out.append(int(value))
     return keys
+
+
+def kit_items(blob: bytes) -> int:
+    """How many <Kits> items a carcols file adds, numbered or not (raises ValueError when it is not XML)."""
+    keys_root = _root(blob)
+    return sum(len(list(parent)) for parent in keys_root.iter("Kits"))
+
+
+def ps4_kit_problems(rows: Iterable[tuple[str, str, bytes]]) -> list[str]:
+    """(pack id, file, carcols bytes) rows that the PS4 runtime would refuse for adding mod kits."""
+    found = []
+    for pack_id, name, blob in rows:
+        try:
+            count = kit_items(blob)
+        except ValueError:
+            continue  # the id checks name the unreadable file
+        if count:
+            found.append(f"{pack_id} {name}: {count} mod kit(s): {PS4_KIT_REFUSAL}")
+    return found
 
 
 def is_retail(kind: str, value: int) -> bool:

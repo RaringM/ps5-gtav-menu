@@ -7,13 +7,24 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
 
 KEY_RE = re.compile(r"^[a-z0-9]+(?:[._][a-z0-9]+)*$")
 PRINTF_RE = re.compile(r"%(?:[-+ #0]*\d*(?:\.\d+)?(?:hh|h|ll|l|j|z|t|L)?[diuoxXfFeEgGaAcspn%])")
 TOKEN_RE = re.compile(r"~[^~]+~")
 MAX_KEY_BYTES = 64
 MAX_TEXT_BYTES = 128
+
+
+class LocaleError(ToolError):
+    """A locale catalog this tool refuses; main() prints the message and exits 1."""
 
 
 def c_string(value: str) -> str:
@@ -27,46 +38,46 @@ def placeholders(value: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
 def load_catalogs(directory: Path) -> list[dict]:
     catalogs = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(directory.glob("*.json"))]
     if not catalogs:
-        raise SystemExit(f"no locale catalogs in {directory}")
+        raise LocaleError(f"no locale catalogs in {directory}")
     ids: set[int] = set()
     codes: set[str] = set()
     for catalog in catalogs:
         if catalog.get("schema") != 1:
-            raise SystemExit(f"{catalog.get('code', '?')}: unsupported schema")
+            raise LocaleError(f"{catalog.get('code', '?')}: unsupported schema")
         locale_id = catalog.get("id")
         code = catalog.get("code")
         name = catalog.get("name")
         strings = catalog.get("strings")
         if not isinstance(locale_id, int) or locale_id < 0 or locale_id in ids:
-            raise SystemExit(f"invalid or duplicate locale id: {locale_id!r}")
+            raise LocaleError(f"invalid or duplicate locale id: {locale_id!r}")
         if not isinstance(code, str) or not code or code in codes or len(code.encode()) >= 12:
-            raise SystemExit(f"invalid or duplicate locale code: {code!r}")
+            raise LocaleError(f"invalid or duplicate locale code: {code!r}")
         if not isinstance(name, str) or not name or len(name.encode()) >= 32:
-            raise SystemExit(f"{code}: invalid display name")
+            raise LocaleError(f"{code}: invalid display name")
         if not isinstance(strings, dict):
-            raise SystemExit(f"{code}: strings must be an object")
+            raise LocaleError(f"{code}: strings must be an object")
         ids.add(locale_id)
         codes.add(code)
         for key, text in strings.items():
             if not KEY_RE.fullmatch(key) or len(key.encode()) >= MAX_KEY_BYTES:
-                raise SystemExit(f"{code}: invalid or oversized key {key!r}")
+                raise LocaleError(f"{code}: invalid or oversized key {key!r}")
             if not isinstance(text, str) or "\0" in text or len(text.encode()) >= MAX_TEXT_BYTES:
-                raise SystemExit(f"{code}:{key}: text exceeds {MAX_TEXT_BYTES - 1} UTF-8 bytes")
+                raise LocaleError(f"{code}:{key}: text exceeds {MAX_TEXT_BYTES - 1} UTF-8 bytes")
     english = next((item for item in catalogs if item["id"] == 0 and item["code"] == "en"), None)
     if english is None:
-        raise SystemExit("English catalog must keep stable id 0 and code en")
+        raise LocaleError("English catalog must keep stable id 0 and code en")
     english_values = list(english["strings"].values())
     if len(english_values) != len(set(english_values)):
-        raise SystemExit("English source texts must be unique for compatibility lookup")
+        raise LocaleError("English source texts must be unique for compatibility lookup")
     english_keys = set(english["strings"])
     for catalog in catalogs:
         if set(catalog["strings"]) != english_keys:
             missing = sorted(english_keys - set(catalog["strings"]))
             extra = sorted(set(catalog["strings"]) - english_keys)
-            raise SystemExit(f"{catalog['code']}: key mismatch missing={missing} extra={extra}")
+            raise LocaleError(f"{catalog['code']}: key mismatch missing={missing} extra={extra}")
         for key, text in catalog["strings"].items():
             if placeholders(text) != placeholders(english["strings"][key]):
-                raise SystemExit(f"{catalog['code']}:{key}: printf/control tokens differ from English")
+                raise LocaleError(f"{catalog['code']}:{key}: printf/control tokens differ from English")
     return sorted(catalogs, key=lambda item: item["id"])
 
 
@@ -122,12 +133,13 @@ def render(catalogs: list[dict]) -> str:
     )
 
 
-def main() -> int:
+@exit_on_tool_error
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input-dir", type=Path, default=Path("data/locales"))
     parser.add_argument("--output", type=Path, default=Path("include/gtavmenu/localization_generated.h"))
     parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     output = render(load_catalogs(args.input_dir))
     if args.check:
         if not args.output.exists() or args.output.read_text(encoding="utf-8") != output:

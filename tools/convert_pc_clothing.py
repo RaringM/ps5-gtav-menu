@@ -35,6 +35,7 @@ import convert_vehicle_replace as cvr  # noqa: E402
 import make_ped_apparel_pack as apparel  # noqa: E402
 from gtavmenu_tools import mod_collection, rpf7, stock_members  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, decode_resource  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
 from gtavmenu_tools.host_paths import assets_dir, build_dir  # noqa: E402
 
@@ -45,7 +46,7 @@ FREEMODE = {
     "mp_f_freemode_01": ("mp2023_01", "mp2023_01_female", "mp_f_freemode_01_mp_f_2023_01"),
 }
 COMPONENTS = apparel.COMPONENTS
-# Wardrobe slot names (Self > Appearance > Wardrobe, ped-conversion-feasibility.md 13.4) and component names.
+# Wardrobe slot names (Self > Appearance > Wardrobe) and component names.
 SLOTS = {c: c for c in COMPONENTS} | {
     "face": "head",
     "mask": "berd",
@@ -822,6 +823,7 @@ def freemode(args, files: dict[str, ModFile], notes: list[str]) -> int:
 # --- CLI -------------------------------------------------------------------------------------------------------
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source", type=Path, required=True, help="mod folder, PC dlc.rpf or .oiv package")

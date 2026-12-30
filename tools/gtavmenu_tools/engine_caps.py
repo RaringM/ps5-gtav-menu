@@ -7,9 +7,9 @@ a table has a fixed capacity and its retail count is the same in every fresh sin
 of a game version, the host can count what the selected packs add and refuse the set up front, with
 the in-game wording ("Vehicle slots full (3 free, need 4)").
 
-Baselines are per target (`baseline(target)`); the stem comes from `--target` or $GTAV_TARGET, and
-without one the strictest known value of each table and store is used (its game version is named).
-PPSA04263 01.010.002 runs PPSA04264 01.010.002's code and shares its baseline.
+Baselines are per target, in data/engine_caps/<stem>.json; the stem comes from `--target` or
+$GTAV_TARGET, and without one the strictest known value of each table and store is used (its game
+version is named). PPSA04263 01.010.002 runs PPSA04264 01.010.002's code and shares its baseline.
 
 Counting follows the worker: a WEAPONINFO_FILE row takes one weapon-info blob record whatever it
 holds; a model or components row takes one slot per element child of its <InitDatas> / <Infos>
@@ -26,10 +26,17 @@ gate stays the authority and a store without a census is not checked here.
 Boot-time pool growth (data/boot_pools): where a target's loader grows pools at boot
 (build.features.bootPools, or BOOT_POOLS=1 in the environment), its model caps and store sizes
 include the shared policy's deltas (boot_pool_growth).
+CUSA00419 01.56 defaults to stock headroom even with BOOT_POOLS=1: configured growth is not
+proof of the runtime mode. Its observed model-only growth is recorded in the baseline evidence.
+Explicit capacity_mode selects a labeled offline stock/model-only/full assumption; unknown
+falls back to stock. None retains existing defaults. No mode is live telemetry.
+Unmeasured, unsupported tables have null retail/cap values and refuse any positive usage;
+the untargeted check still uses the tightest known numeric baseline.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import xml.etree.ElementTree as ET
@@ -42,9 +49,9 @@ from gtavmenu_tools.rpf7 import STORES
 TARGET_010 = "ppsa04264-01.010.002"
 TARGET_011 = "ppsa04264-01.011.001"
 TARGET_PS4 = "cusa00411-01.57"
-# Targets that run another target's code (same eboot build, same engine tables).
-TARGET_ALIASES = {"ppsa04263-01.010.002": TARGET_010}
+TARGET_PS4_156 = "cusa00419-01.56"
 STRICTEST = "strictest"
+CAPACITY_MODES = ("stock", "model-only", "full", "unknown")
 
 
 @dataclass(frozen=True)
@@ -52,12 +59,12 @@ class EngineTable:
     name: str
     data_type: str  # the pack.cfg data row type that appends to it
     list_name: str | None  # element whose children each take a slot; None = one slot per row
-    retail: int  # entries in a fresh single-player process of `target`
-    cap: int
+    retail: int | None  # entries in a fresh process; None = unknown, unsupported
+    cap: int | None
     evidence: str
     label: str = ""  # the worker's store label: "<label> slots full (...)"
     target: str = ""  # the game version the baseline was measured on
-    measured: bool = True  # False: assumed from another version until measured
+    measured: bool = True  # False: assumed from another version, or unknown (null retail/cap)
 
 
 @dataclass(frozen=True)
@@ -76,122 +83,55 @@ _SHAPES: tuple[tuple[str, str, str | None, str], ...] = (
     ("vehicle models", "VEHICLE_METADATA_FILE", "InitDatas", "Vehicle"),
     ("ped models", "PED_METADATA_FILE", "InitDatas", "Ped model"),
 )
-_HW_011 = "01.011.001 hardware run"
-# {target: {table: (retail, cap, evidence, measured)}}: `evidence` is the line the retail count and
-# capacity come from (a pack-notes line of a recorded hardware run, or a snapshot in a fresh process).
-_TABLE_BASELINES: dict[str, dict[str, tuple[int, int, str, bool]]] = {
-    TARGET_010: {
-        "weapon components": (
-            465,
-            470,
-            "WCOMP-run1 pack-notes `pack data 1 components names=2 items=2 infos=465/470` (RE 3.3: fixed "
-            "CWeaponComponentInfo*[470], refilled with no capacity check)",
-            True,
-        ),
-        "weapon info files": (
-            154,
-            160,
-            "peds-weapons-datafiles-re.md 3.1 snapshot `154/160` (weapon-info blob list, one record per "
-            "weapons.meta, count++ with no capacity check; worker gate count < cap)",
-            True,
-        ),
-        "weapon models": (547, 610, "WMODEL-run1 pack-notes `pack data models type=72 names=1 store=547/610`", True),
-        "vehicle models": (
-            623,
-            630,
-            "PROTO-run1 pack-notes `pack data models type=73 names=1 entries=1 store=623/630`",
-            True,
-        ),
-        "ped models": (
-            426,
-            430,
-            "PEDDD-run1, SPIDEY-run1 pack-notes `pack data 0 sync type=71 models 426->427/430`",
-            True,
-        ),
-    },
-    TARGET_011: {
-        "weapon components": (
-            465,
-            470,
-            f"{_HW_011} quality-20261101 klog `pack data 14 components names=4 items=4 infos=465/470`",
-            True,
-        ),
-        "weapon info files": (
-            154,
-            160,
-            "not measured on 01.011.001: 01.010.002's `154/160` (peds-weapons-datafiles-re.md 3.1) assumed",
-            False,
-        ),
-        "weapon models": (
-            547,
-            610,
-            f"{_HW_011} quality-20261101 klog `pack data 13 sync type=72 models 547->552/610`",
-            True,
-        ),
-        "vehicle models": (
-            637,
-            640,
-            f"{_HW_011} quality-20261101 klog `pack data models type=73 names=1 entries=1 store=637/640`; "
-            "gameconfig cfg+0x31c = 640 (crashrepro-20261101 config_pools.json)",
-            True,
-        ),
-        "ped models": (
-            435,
-            440,
-            f"{_HW_011} crashrepro-20261101 factory_census.txt `Ped ... block 0xf000: 435/440 used`; "
-            "gameconfig cfg+0x318 = 440",
-            True,
-        ),
-    },
-    TARGET_PS4: {
-        "weapon components": (
-            465,
-            470,
-            "not measured on CUSA00411 01.57: the shared Legacy table's 465/470 baseline is assumed",
-            False,
-        ),
-        "weapon info files": (
-            154,
-            160,
-            "not measured on CUSA00411 01.57: the shared Legacy table's 154/160 baseline is assumed",
-            False,
-        ),
-        "weapon models": (
-            547,
-            610,
-            "CUSA00411 01.57 HW-2 pack-live-checks.json `weapon 547/610`",
-            True,
-        ),
-        "vehicle models": (637, 640, "CUSA00411 01.57 HW-2 pack-live-checks.json `vehicle 637/640`", True),
-        "ped models": (435, 440, "CUSA00411 01.57 HW-2 pack-live-checks.json `ped 435/440`", True),
-    },
-}
-# {target: {store: (free, size, evidence)}}: free slots in a fresh process (store +0x50 - used).
-_STORE_BASELINES: dict[str, dict[str, tuple[int, int, str]]] = {
-    TARGET_010: {
-        "frag": (564, 0, "custom-assets-roadmap.md pack-register `store free frag=564 drawable=14458 txd=1598`"),
-        "drawable": (14458, 0, "custom-assets-roadmap.md pack-register `store free frag=564 drawable=14458`"),
-        "txd": (1598, 0, "custom-assets-roadmap.md pack-register `store free ... txd=1598`"),
-        "typ": (302, 1700, "runtime-map-loading-re.md 1 snapshot 1398/1700"),
-        "metadata": (20, 3200, "peds-weapons-datafiles-re.md 2.1 snapshot `Meta 20 (3180/3200)`"),
-        "dwd": (1218, 0, "peds-weapons-datafiles-re.md 2.1 snapshot `Dwd 1218`"),
-        "ptfx": (36, 400, "custom_rpf.inc PtFxAssetStore snapshot 364/400"),
-    },
-    TARGET_011: {
-        store: (free, size, f"{_HW_011} quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)")
-        for store, (free, size) in {
-            "frag": (284, 42000),
-            "drawable": (15499, 81000),
-            "txd": (1532, 80200),
-            "typ": (288, 1700),
-            "mapdata": (5427, 10020),
-            "bounds": (5168, 14700),
-            "metadata": (1, 3200),
-            "dwd": (1078, 20500),
-            "ptfx": (32, 400),
-        }.items()
-    },
-}
+# Per-target baselines: data/engine_caps/<stem>.json. Each file has `tables` ({name: retail, cap,
+# measured, evidence}: `evidence` is the line the retail count and capacity come from, a pack-notes
+# line of a recorded hardware run or a snapshot in a fresh process) and optional `stores` ({store:
+# free, size, evidence}: free slots in a fresh process, store +0x50 - used). A target that runs another
+# target's code has only `sameAs`. Without a target, ties between equally tight baselines go to the
+# first in load order: PS5 targets before PS4, then by stem.
+ENGINE_CAPS_DIR = Path(__file__).resolve().parents[2] / "data/engine_caps"
+
+
+def _load_baselines(
+    folder: Path,
+) -> tuple[
+    dict[str, dict[str, tuple[int | None, int | None, str, bool]]],
+    dict[str, dict[str, tuple[int, int, str]]],
+    dict[str, str],
+]:
+    table_rows: dict[str, dict[str, tuple[int | None, int | None, str, bool]]] = {}
+    store_rows: dict[str, dict[str, tuple[int, int, str]]] = {}
+    aliases: dict[str, str] = {}
+    for path in sorted(folder.glob("*.json"), key=lambda p: (p.stem.startswith("cusa"), p.stem)):
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc.get("schemaVersion") != 1 or doc.get("target") != path.stem:
+            raise ValueError(f"{path}: expected schemaVersion 1 and target {path.stem}")
+        if "sameAs" in doc:
+            aliases[path.stem] = doc["sameAs"]
+            continue
+        rows = doc["tables"]
+        missing = [name for name, _, _, _ in _SHAPES if name not in rows]
+        if missing:
+            raise ValueError(f"{path}: tables missing {', '.join(missing)}")
+        for name, row in rows.items():
+            if (row["retail"] is None or row["cap"] is None) and (
+                row["retail"] is not None or row["cap"] is not None or row["measured"] is not False
+            ):
+                raise ValueError(f"{path}: {name}: unknown tables need null retail/cap and measured false")
+        table_rows[path.stem] = {
+            name: (row["retail"], row["cap"], row["evidence"], row["measured"]) for name, row in rows.items()
+        }
+        if "stores" in doc:
+            store_rows[path.stem] = {
+                store: (row["free"], row["size"], row["evidence"]) for store, row in doc["stores"].items()
+            }
+    for alias, canonical in aliases.items():
+        if canonical not in table_rows:
+            raise ValueError(f"{alias}: sameAs names {canonical}, which has no baseline file")
+    return table_rows, store_rows, aliases
+
+
+_TABLE_BASELINES, _STORE_BASELINES, TARGET_ALIASES = _load_baselines(ENGINE_CAPS_DIR)
 # The worker's store labels (custom_pack_checks.c kStores) and margins (kMemberMargins): a set that
 # adds to a store needs this many slots more than it adds.
 STORE_LABELS = {
@@ -230,8 +170,9 @@ def boot_pool_growth(target: str | None, environ: Mapping[str, str] | None = Non
     Empty without a target, for a target without boot-pool pins, or when the target's manifest has
     not enabled it (build.features.bootPools). BOOT_POOLS=1/0 in the environment forces it on/off,
     like the make variable of the same name.
+    CUSA00419 01.56 always stays stock: neither its manifest nor BOOT_POOLS confirms runtime growth.
     """
-    if not target:
+    if not target or target == TARGET_PS4_156:
         return {}
     manifest_path = REPO_ROOT / "data/targets" / f"{target}.json"
     try:
@@ -244,6 +185,58 @@ def boot_pool_growth(target: str | None, environ: Mapping[str, str] | None = Non
     if not enabled or "bootPools" not in build:
         return {}
     return {_BOOT_POOL_NAMES.get(entry["name"], entry["name"]): int(entry["delta"]) for entry in policy}
+
+
+def pack_targets() -> tuple[str, ...]:
+    """Targets with host capacity checks; this does not qualify every asset or metadata family."""
+    return tuple(sorted({*_TABLE_BASELINES, *TARGET_ALIASES}))
+
+
+def planning_growth(target: str | None, capacity_mode: str | None = None) -> dict[str, int]:
+    """Explicit offline assumptions; None preserves the existing configured default.
+
+    Unknown outcomes use stock budgets, not inferred growth. This accepts no live
+    telemetry and grants no runtime admission: the process still checks its own headroom.
+    """
+    if capacity_mode is None:
+        return boot_pool_growth(target)
+    if capacity_mode not in CAPACITY_MODES:
+        raise ValueError(f"unknown capacity mode {capacity_mode!r}")
+    if not target:
+        raise ValueError("--capacity-mode requires an explicit --target (or $GTAV_TARGET)")
+    canonical_target(target)
+    if capacity_mode in ("stock", "unknown"):
+        return {}
+    paths = (REPO_ROOT / "data/targets" / f"{target}.json", REPO_ROOT / "data/targets/ps4" / f"{target}.json")
+    try:
+        path = next(p for p in paths if p.is_file())
+        build = json.loads(path.read_text(encoding="utf-8"))["build"]
+        pins = build["bootPools"]
+        raw = (REPO_ROOT / pins["json"]).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != pins["sha256"] or json.loads(raw)["target"] != target:
+            raise ValueError("boot-pool input identity/hash mismatch")
+        policy = json.loads(BOOT_POOL_POLICY.read_text(encoding="utf-8"))["entries"]
+    except (OSError, ValueError, KeyError, StopIteration) as exc:
+        raise ValueError(
+            f"cannot plan {capacity_mode} growth for {target}: no matching boot-pool contract ({exc})"
+        ) from exc
+    return {
+        _BOOT_POOL_NAMES.get(entry["name"], entry["name"]): int(entry["delta"])
+        for entry in policy
+        if capacity_mode == "full" or entry["name"] in _BOOT_POOL_NAMES
+    }
+
+
+def capacity_note(target: str | None, capacity_mode: str | None) -> str | None:
+    """Validate and describe an explicit plan without presenting it as an observation."""
+    planning_growth(target, capacity_mode)
+    if capacity_mode is None:
+        return None
+    assumed = "unknown outcome; using stock fallback" if capacity_mode == "unknown" else capacity_mode
+    return (
+        f"capacity assumption: {assumed} for {target}; no live outcome or current occupancy verified; "
+        "runtime headroom checks remain authoritative"
+    )
 
 
 def canonical_target(target: str | None) -> str | None:
@@ -263,24 +256,34 @@ def target_from_env(environ: Mapping[str, str] | None = None) -> str | None:
     return (environ if environ is not None else os.environ).get("GTAV_TARGET") or None
 
 
-def tables(target: str | None = None) -> tuple[EngineTable, ...]:
+def tables(target: str | None = None, *, capacity_mode: str | None = None) -> tuple[EngineTable, ...]:
     """The fixed engine tables of `target`; without one, each table's tightest known baseline
     (fewest free slots; its game version is in EngineTable.target)."""
     stem = canonical_target(target)
-    growth = boot_pool_growth(target)
+    growth = planning_growth(target, capacity_mode)
     rows = []
     for name, data_type, list_name, label in _SHAPES:
         candidates = [stem] if stem else list(_TABLE_BASELINES)
-        pick = min(candidates, key=lambda t: _TABLE_BASELINES[t][name][1] - _TABLE_BASELINES[t][name][0])
+        pick = min(
+            candidates,
+            key=lambda t: (
+                _TABLE_BASELINES[t][name][1] - _TABLE_BASELINES[t][name][0]
+                if _TABLE_BASELINES[t][name][1] is not None
+                else float("inf")
+            ),
+        )
         retail, cap, evidence, measured = _TABLE_BASELINES[pick][name]
-        if growth.get(name):
+        if cap is not None and growth.get(name):
             cap += growth[name]
-            evidence += f"; +{growth[name]} boot-time pool growth (data/boot_pools/policy.json)"
+            qualifier = f"assumed {capacity_mode}" if capacity_mode else "configured"
+            evidence += f"; +{growth[name]} {qualifier} boot-time pool growth (data/boot_pools/policy.json)"
+            if capacity_mode is not None:
+                measured = False
         rows.append(EngineTable(name, data_type, list_name, retail, cap, evidence, label, pick, measured))
     return tuple(rows)
 
 
-def store_baselines(target: str | None = None) -> dict[str, StoreBaseline]:
+def store_baselines(target: str | None = None, *, capacity_mode: str | None = None) -> dict[str, StoreBaseline]:
     """Fresh-process free slots per store of `target` (stores without a census are absent); without
     a target, each store's lowest free count across the versions that measured it."""
     stem = canonical_target(target)
@@ -289,7 +292,7 @@ def store_baselines(target: str | None = None) -> dict[str, StoreBaseline]:
         for store, (free, size, evidence) in _STORE_BASELINES.get(candidate, {}).items():
             if store not in found or free < found[store].free:
                 found[store] = StoreBaseline(free, size, evidence, candidate)
-    growth = boot_pool_growth(target)
+    growth = planning_growth(target, capacity_mode)
     for store, slots in growth.items():
         if store in found:
             base = found[store]
@@ -297,7 +300,7 @@ def store_baselines(target: str | None = None) -> dict[str, StoreBaseline]:
                 base,
                 free=base.free + slots,
                 size=base.size + slots if base.size else 0,
-                evidence=f"{base.evidence}; +{slots} boot-time pool growth (data/boot_pools/policy.json)",
+                evidence=f"{base.evidence}; +{slots} {capacity_mode or 'configured'} boot-time pool growth (data/boot_pools/policy.json)",
             )
     return {store: found[store] for store in STORES if store in found}
 
@@ -357,13 +360,22 @@ def _detail(parts: Sequence[tuple[str, int]]) -> str:
     return ", ".join(f"{pack_id} {n}" for pack_id, n in parts if n)
 
 
-def problems(usages: Sequence[tuple[str, Mapping[str, int]]], target: str | None = None) -> list[str]:
+def problems(
+    usages: Sequence[tuple[str, Mapping[str, int]]], target: str | None = None, *, capacity_mode: str | None = None
+) -> list[str]:
     """One line per fixed table the (pack id, usage) set would overfill, in the worker's words, e.g.
     `Vehicle slots full (3 free, need 4): a 3, b 1 (ppsa04264-01.011.001 baseline 637/640 used)`."""
     found = []
-    for table in tables(target):
+    for table in tables(target, capacity_mode=capacity_mode):
         parts = [(pack_id, usage.get(table.name, 0)) for pack_id, usage in usages]
         added = sum(n for _, n in parts)
+        if table.retail is None or table.cap is None:
+            if added > 0:
+                found.append(
+                    f"{table.label} capacity unknown for {table.target}: {_detail(parts)} "
+                    f"(need {added}); host refuses {table.data_type} without a measured baseline"
+                )
+            continue
         free = table.cap - table.retail
         if added <= free:
             continue
@@ -394,11 +406,13 @@ def store_need(store: str, adds: int) -> int:
     return adds + STORE_MARGINS[store] if adds else 0
 
 
-def store_problems(needs: Sequence[tuple[str, Mapping[str, int]]], target: str | None = None) -> list[str]:
+def store_problems(
+    needs: Sequence[tuple[str, Mapping[str, int]]], target: str | None = None, *, capacity_mode: str | None = None
+) -> list[str]:
     """One line per store the (pack id, store_needs) set needs more free slots of than a fresh
     process of `target` has, e.g. `Ped metadata slots full (1 free, need 2): p 1 (...)`."""
     found = []
-    for store, baseline in store_baselines(target).items():
+    for store, baseline in store_baselines(target, capacity_mode=capacity_mode).items():
         parts = [(pack_id, need.get(store, 0)) for pack_id, need in needs]
         need = store_need(store, sum(n for _, n in parts))
         if need <= baseline.free:

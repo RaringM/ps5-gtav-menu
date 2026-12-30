@@ -13,8 +13,8 @@ extern "C" {
 // Strings are stored INLINE (fixed char arrays), not as const char* pointers. A pointer
 // field would need an R_X86_64_RELATIVE load-time relocation; the etaHEN fake-self PRX
 // loaded by kstuff-lite does not reliably apply those, leaving the pointers as link-time
-// addresses that fault on dereference (hardware 2026-06-15: crash dereferencing catalog
-// labels in build_menus). Inline storage needs no relocations. The generated
+// addresses that fault on dereference (on hardware, dereferencing catalog labels in
+// build_menus crashed). Inline storage needs no relocations. The generated
 // `{"label","model",hash}` initializers populate the arrays unchanged.
 typedef struct GtavVehicleEntry {
   char label[40];  // short menu label (longest observed 25)

@@ -73,6 +73,7 @@ from dataclasses import dataclass, field  # noqa: E402
 
 from gtavmenu_tools.asset_formats import AssetError  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.ymap import (  # noqa: E402
     LOD_LEVEL_NAMES,
     MODEL_SUFFIXES,
@@ -616,7 +617,7 @@ def main(argv: list[str] | None = None) -> int:
         template = args.template.read_bytes()
     for m in plan.maps:
         spec = {"name": m.name, "entities": m.entities}
-        (args.out / f"{m.name}.json").write_text(json.dumps(spec, indent=1) + "\n", encoding="utf-8")
+        write_json(args.out / f"{m.name}.json", spec, indent=1)
         if args.template:
             try:
                 resource = make_pmap.build(spec, template)
@@ -646,7 +647,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"warning: teleport {x},{y},{z}: {problem}", file=sys.stderr)
     summary["places"] = places
     summary["warnings"] = warnings
-    (args.out / "report.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
+    write_json(args.out / "report.json", summary, indent=1)
     counts = summary["archetypes"]
     print(
         f"{summary['entities']['converted']}/{summary['entities']['source']} entities converted into "
@@ -686,7 +687,7 @@ def main(argv: list[str] | None = None) -> int:
         pack_argv += ["--retail-typ", f"{typ}.ptyp"]
     for place in places:
         pack_argv += ["--map-place", place]
-    (args.out / "build_runtime_pack.args.json").write_text(json.dumps(pack_argv, indent=1) + "\n")
+    write_json(args.out / "build_runtime_pack.args.json", pack_argv, indent=1)
     build_runtime_pack.main(pack_argv)
     return validate_runtime_pack.main([str(args.output_root / args.pack_id)])
 

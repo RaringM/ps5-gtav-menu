@@ -3,10 +3,6 @@
 #define GTAV_LOG_DEFAULT_CATEGORY GTAV_LOG_CAT_MENU
 
 #include "gtavmenu/menu.h"
-#include "gtavmenu/render_bank_probe.h"
-#include "gtavmenu/render_cycle_probe.h"
-#include "gtavmenu/render_diag.h"
-#include "gtavmenu/render_path_probe.h"
 #include "gtavmenu/render_phase_intercept.h"
 
 #include "gtavmenu/abi.h"
@@ -26,7 +22,6 @@
 #include "gtavmenu/quit_guard.h"
 #include "gtavmenu/rootdir.h"
 #include "gtavmenu/runtime_config.h"
-#include "gtavmenu/spawn_module_loader.h"
 #include "gtavmenu/status.h"
 
 #include <stdint.h>
@@ -38,10 +33,6 @@
 #define GTAV_MENU_LOG_TICK_INTERVAL 0
 #endif
 
-#ifndef GTAV_MENU_ENABLE_LIVE_HOOK
-#define GTAV_MENU_ENABLE_LIVE_HOOK 0
-#endif
-
 #ifndef GTAV_MENU_ENABLE_HOOK_DRY_RUN
 #define GTAV_MENU_ENABLE_HOOK_DRY_RUN 0
 #endif
@@ -50,32 +41,8 @@
 #define GTAV_MENU_HOST_VALIDATED_HOOK_DRY_RUN 0
 #endif
 
-#ifndef GTAV_MENU_HOST_VALIDATED_LIVE_HOOK
-#define GTAV_MENU_HOST_VALIDATED_LIVE_HOOK 0
-#endif
-
-#ifndef GTAV_MENU_LIVE_HOOK_STAGE
-#define GTAV_MENU_LIVE_HOOK_STAGE 0
-#endif
-
-#define GTAV_MENU_LIVE_HOOK_STAGE_INSTALL 0
-#define GTAV_MENU_LIVE_HOOK_STAGE_GATEWAY 1
-#define GTAV_MENU_LIVE_HOOK_STAGE_PROTECT 2
-
 #ifndef GTAV_MENU_ENABLE_NATIVE_FEATURES
 #define GTAV_MENU_ENABLE_NATIVE_FEATURES 0
-#endif
-
-#ifndef GTAV_MENU_HOOK_SKIP_ORIGINAL
-#define GTAV_MENU_HOOK_SKIP_ORIGINAL 0
-#endif
-
-#ifndef GTAV_MENU_HOOK_NATIVE_HANDLER_SLOT
-#define GTAV_MENU_HOOK_NATIVE_HANDLER_SLOT 0
-#endif
-
-#ifndef GTAV_MENU_HANDLER_SLOT_MIN_ADDR
-#define GTAV_MENU_HANDLER_SLOT_MIN_ADDR 0
 #endif
 
 #ifndef GTAV_MENU_DISABLE_NOTIFICATIONS
@@ -86,17 +53,8 @@
 #define GTAV_MENU_SHUTDOWN_INPUT_RELEASE_USEC 2000000u
 #endif
 
-typedef void (*GtavControlUpdateStepFn)(void);
-typedef void (*GtavDrawRectNativeFn)(void* native_arg);
-
 static GtavMenuInit g_init;
 static GtavDetour g_frame_detour;
-static GtavControlUpdateStepFn g_control_update_step_original;
-static GtavDrawRectNativeFn g_draw_rect_native_original;
-static uint64_t g_handler_slot_addr;
-static uint64_t g_handler_slot_original;
-static uint64_t g_handler_slot_replacement;
-static int g_handler_slot_installed;
 static volatile unsigned long long g_ticks;
 static volatile unsigned int g_hook_side_ticks;
 #if GTAV_MENU_ENABLE_FRAME_HOOK
@@ -108,116 +66,6 @@ static volatile int g_stop_requested;
 
 static void* selected_hook_body(void) {
   return (void*)gtav_menu_control_update_step_hook;
-}
-
-static void set_trampoline_original(void* trampoline_original) {
-  g_control_update_step_original = (GtavControlUpdateStepFn)trampoline_original;
-}
-
-static void publish_trampoline_original(void* trampoline_original, void* context) {
-  (void)context;
-  set_trampoline_original(trampoline_original);
-}
-
-static int expected_handler_pointer(uint64_t* out) {
-  uint64_t value = 0;
-
-  if (!out || g_init.expected_len != sizeof(value)) {
-    return -1;
-  }
-
-  memcpy(&value, g_init.expected, sizeof(value));
-  if (!value) {
-    return -1;
-  }
-  *out = value;
-  return 0;
-}
-
-static int install_native_handler_slot(void* hook_body, int dry_run) {
-  uint64_t expected = 0;
-  uint64_t current = 0;
-  uint64_t replacement = (uint64_t)(uintptr_t)hook_body;
-  uintptr_t min_addr = (uintptr_t)GTAV_MENU_HANDLER_SLOT_MIN_ADDR;
-  uint64_t* slot;
-
-  if (!hook_body || expected_handler_pointer(&expected) != 0) {
-    gtav_status_set_error(GTAV_MENU_ERROR_HOOK_MISSING_EXPECTED,
-                          "handler slot expected pointer missing");
-    gtav_logf("handler slot expected pointer missing");
-    return -1;
-  }
-  if (!g_init.hook_addr || (g_init.hook_addr & 7u)) {
-    gtav_status_set_error(GTAV_MENU_ERROR_HOOK_VALIDATION_FAILED,
-                          "handler slot address is not aligned");
-    gtav_logf("handler slot address invalid: 0x%llx", (unsigned long long)g_init.hook_addr);
-    return -1;
-  }
-  if (min_addr && g_init.hook_addr < min_addr) {
-    gtav_status_set_error(GTAV_MENU_ERROR_HOOK_VALIDATION_FAILED,
-                          "handler slot address below minimum");
-    gtav_logf("handler slot address below minimum: 0x%llx min=0x%llx",
-              (unsigned long long)g_init.hook_addr, (unsigned long long)min_addr);
-    return -1;
-  }
-
-  slot = (uint64_t*)(uintptr_t)g_init.hook_addr;
-  current = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
-  if (current != expected) {
-    gtav_status_set_error(GTAV_MENU_ERROR_HOOK_VALIDATION_FAILED, "handler slot pointer mismatch");
-    gtav_logf("handler slot validation failed at 0x%llx current=0x%llx expected=0x%llx",
-              (unsigned long long)g_init.hook_addr, (unsigned long long)current,
-              (unsigned long long)expected);
-    return -1;
-  }
-
-  g_handler_slot_addr = g_init.hook_addr;
-  g_handler_slot_original = expected;
-  g_handler_slot_replacement = replacement;
-
-  if (dry_run) {
-    gtav_status_set_hook(GTAV_MENU_HOOK_DRY_RUN_PASSED, (uintptr_t)g_init.hook_addr,
-                         sizeof(expected), (const uint8_t*)&expected, sizeof(expected));
-    gtav_status_event(GTAV_MENU_EVENT_HOOK_DRY_RUN_PASSED, "native handler slot dry-run passed");
-    return 0;
-  }
-
-  __atomic_store_n(slot, replacement, __ATOMIC_RELEASE);
-  g_handler_slot_installed = 1;
-  gtav_status_set_hook(GTAV_MENU_HOOK_INSTALLED, (uintptr_t)g_init.hook_addr, sizeof(expected),
-                       (const uint8_t*)&expected, sizeof(expected));
-  gtav_status_eventf(GTAV_MENU_EVENT_HOOK_INSTALLED,
-                     "native handler slot installed replacement=0x%llx original=0x%llx",
-                     (unsigned long long)replacement, (unsigned long long)expected);
-  return 0;
-}
-
-static int restore_native_handler_slot(void) {
-  uint64_t* slot;
-  uint64_t current;
-
-  if (!g_handler_slot_installed || !g_handler_slot_addr) {
-    return 0;
-  }
-
-  slot = (uint64_t*)(uintptr_t)g_handler_slot_addr;
-  current = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
-  if (current == g_handler_slot_replacement) {
-    __atomic_store_n(slot, g_handler_slot_original, __ATOMIC_RELEASE);
-    current = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
-  }
-  if (current != g_handler_slot_original) {
-    gtav_logf("handler slot restore failed current=0x%llx original=0x%llx replacement=0x%llx",
-              (unsigned long long)current, (unsigned long long)g_handler_slot_original,
-              (unsigned long long)g_handler_slot_replacement);
-    return -1;
-  }
-  g_handler_slot_installed = 0;
-  gtav_status_set_hook(GTAV_MENU_HOOK_RESTORED, (uintptr_t)g_handler_slot_addr,
-                       sizeof(g_handler_slot_original), (const uint8_t*)&g_handler_slot_original,
-                       sizeof(g_handler_slot_original));
-  gtav_status_event(GTAV_MENU_EVENT_HOOK_INSTALLED, "native handler slot restored");
-  return 0;
 }
 
 static int native_table_has_addresses(const GtavNativeAddressTable* table) {
@@ -255,7 +103,7 @@ void gtav_menu_request_stop(const char* reason) {
 // tunable live via the SET_WORKER_HZ mailbox command. Note: over-rendering above the
 // game's frame rate (e.g. 90 Hz) samples a fresh menu text submission every presented
 // frame and eliminates the phase-beat flicker off-thread rendering at/below the frame
-// rate can produce (confirmed on-target 2026-06-14); raise this back toward 90 Hz if
+// rate can produce (confirmed on hardware); raise this back toward 90 Hz if
 // flicker reappears.
 static volatile unsigned g_worker_period_us = 16666u;
 unsigned gtav_menu_worker_period_us(void) {
@@ -267,24 +115,10 @@ static void set_worker_hz(uint32_t hz) {
   g_worker_period_us = 1000000u / hz;
 }
 
-// PS5-only commands the shared controller offers here first: render probes, the isolated
-// diagnostic filter and the privileged spawn-module loader. NULL lets the controller dispatch.
+// PS5-only commands the shared controller offers here first: render-phase interception. NULL lets
+// the controller dispatch.
 static const char* ps5_dispatch_extra(uint32_t command, uint64_t argument, const char* source) {
-#if GTAV_RENDER_BANK_PROBE
-  if (command == GTAV_MENU_COMMAND_RENDER_BANK_CONTROL)
-    return gtav_render_bank_control(argument) == 0 ? "bank observation ack" : "unknown";
-#endif
-#if GTAV_RENDER_CYCLE_PROBE
-  if (command == GTAV_MENU_COMMAND_RENDER_CYCLE_PROBE)
-    return gtav_render_cycle_arm((uint32_t)argument) == 0 ? "cycle observation ack" : "unknown";
-#endif
-#if GTAV_RENDER_PATH_PROBE
-  if (command >= GTAV_MENU_COMMAND_RENDER_PATH_LOW &&
-      command <= GTAV_MENU_COMMAND_RENDER_PATH_CONTROL)
-    return gtav_render_path_control(command - GTAV_MENU_COMMAND_RENDER_PATH_LOW, argument) == 0
-               ? "path observation ack"
-               : "unknown";
-#endif
+  (void)source;
 #if GTAV_RENDER_PHASE_INTERCEPT
   if (command >= GTAV_MENU_COMMAND_RENDER_PHASE_SLOT &&
       command <= GTAV_MENU_COMMAND_RENDER_PHASE_CONTROL)
@@ -292,28 +126,8 @@ static const char* ps5_dispatch_extra(uint32_t command, uint64_t argument, const
                ? "phase interception ack"
                : "unknown";
 #endif
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-  if (command == GTAV_MENU_COMMAND_RENDER_DIAG_MODE)
-    return gtav_render_diag_select((uint32_t)(argument & 255u), (uint32_t)(argument >> 8)) == 0
-               ? "diag transition ack; warmup 2s"
-               : "unknown";
-  if (command == GTAV_MENU_COMMAND_RENDER_DIAG_CAPTURE)
-    return gtav_render_diag_capture((uint32_t)argument) == 0 ? "diag capture ack" : "unknown";
-#if GTAV_RENDER_DIAG_ISOLATED
-  // No input/actions/profile/resource work can enter the isolated producer through the mailbox.
-  if (command != GTAV_MENU_COMMAND_STOP && command != GTAV_MENU_COMMAND_SHOW &&
-      command != GTAV_MENU_COMMAND_HIDE && command != GTAV_MENU_COMMAND_TOGGLE &&
-      command != GTAV_MENU_COMMAND_SET_WORKER_HZ &&
-      command != GTAV_MENU_COMMAND_SET_RENDER_INTERVAL)
-    return "unknown";
-#endif
-#endif
-  if (command == GTAV_MENU_COMMAND_LOAD_MODULE) {
-    if (!source) source = "unknown";
-    gtav_status_eventf(GTAV_MENU_EVENT_COMMAND, "%s command %s", source,
-                       gtav_command_mailbox_command_name(command));
-    return gtav_menu_load_spawn_module(source);
-  }
+  (void)command;
+  (void)argument;
   return NULL;
 }
 
@@ -436,12 +250,6 @@ int gtav_menu_init(const GtavMenuInit* init) {
 
   g_ticks = 0;
   g_hook_side_ticks = 0;
-  g_control_update_step_original = NULL;
-  g_draw_rect_native_original = NULL;
-  g_handler_slot_addr = 0;
-  g_handler_slot_original = 0;
-  g_handler_slot_replacement = 0;
-  g_handler_slot_installed = 0;
   gtav_menu_controller_init(&kPs5MenuOps);
   g_stop_requested = 0;
   g_initialized = 1;
@@ -451,13 +259,6 @@ int gtav_menu_init(const GtavMenuInit* init) {
   native_table = native_table_has_addresses(&g_init.native_table) ? &g_init.native_table : NULL;
   GTAV_MENU_INIT_TRACE("mi: pre native_bridge_init table=%p", (const void*)native_table);
   gtav_native_bridge_init(native_table);
-#if GTAV_RENDER_DIAG_ISOLATED
-  gtav_features_init_frame_hook();  // probe + original chaining only; callback/jobs bypassed
-  gtav_status_set_initialized(1);
-  gtav_status_set_init_result(0);
-  gtav_status_set_state(GTAV_MENU_STATE_RUNNING);
-  return 0;
-#endif
   GTAV_MENU_INIT_TRACE("mi: post native_bridge_init");
   gtav_native_bridge_set_canary(g_init.native_canary_flags, g_init.native_canary_interval,
                                 g_init.native_canary_max_frames);
@@ -520,13 +321,13 @@ static void hook_install_failed(uint32_t error_code, const char* error_message,
   gtav_status_set_state(GTAV_MENU_STATE_RUNNING);
 }
 
-// install_frame_hook (forward-declared above). One decision tree across orthogonal
-// dimensions: dry_run vs live (GTAV_MENU_FLAG_DRY_RUN); host-prevalidated bytes vs
-// in-process validate (GTAV_MENU_HOST_VALIDATED_*); install method (native handler-slot
-// swap vs prologue detour/trampoline); and live-hook staging (GATEWAY / PROTECT preflight
-// vs full install). Every arm is fail-safe: on any problem it records hook status + error
-// and leaves the worker RUNNING (the menu degrades to worker-tick-only, never crashes).
-// Operates entirely on g_init / g_frame_detour and the file-static helpers above.
+// install_frame_hook (forward-declared above). One decision tree: dry_run vs live
+// (GTAV_MENU_FLAG_DRY_RUN), and for a dry run host-prevalidated bytes
+// (GTAV_MENU_HOST_VALIDATED_HOOK_DRY_RUN) vs in-process validate. Only the dry run installs
+// anything: a live in-process install is not built, so it records "live hook build disabled".
+// Every arm is fail-safe: on any problem it records hook status + error and leaves the worker
+// RUNNING (the menu degrades to worker-tick-only, never crashes). Operates entirely on g_init /
+// g_frame_detour and the file-static helpers above.
 static void install_frame_hook(void) {
   GTAV_MENU_INIT_TRACE("mi: pre hook block allow_hook=%d hook_addr=0x%llx",
                        !!(g_init.flags & GTAV_MENU_FLAG_ALLOW_HOOK),
@@ -535,15 +336,8 @@ static void install_frame_hook(void) {
   if ((g_init.flags & GTAV_MENU_FLAG_ALLOW_HOOK) && g_init.hook_addr) {
     int dry_run = !!(g_init.flags & GTAV_MENU_FLAG_DRY_RUN);
     void* hook_body = selected_hook_body();
-    void* trampoline_original = NULL;
-    if (!dry_run && GTAV_MENU_HOST_VALIDATED_LIVE_HOOK) {
-      gtav_status_set_hook(GTAV_MENU_HOOK_VALIDATING, (uintptr_t)g_init.hook_addr,
-                           g_init.hook_length, g_init.expected, g_init.expected_len);
-      gtav_status_event(GTAV_MENU_EVENT_INIT, "host-validated live hook install starting");
-    } else {
-      gtav_status_set_hook(GTAV_MENU_HOOK_VALIDATING, (uintptr_t)g_init.hook_addr,
-                           g_init.hook_length, NULL, 0);
-    }
+    gtav_status_set_hook(GTAV_MENU_HOOK_VALIDATING, (uintptr_t)g_init.hook_addr, g_init.hook_length,
+                         NULL, 0);
     if (!g_init.expected_len) {
       gtav_status_set_hook(GTAV_MENU_HOOK_VALIDATION_FAILED, (uintptr_t)g_init.hook_addr,
                            g_init.hook_length, NULL, 0);
@@ -554,20 +348,7 @@ static void install_frame_hook(void) {
       gtav_status_set_hook(GTAV_MENU_HOOK_DRY_RUN_PASSED, (uintptr_t)g_init.hook_addr,
                            g_init.hook_length, g_init.expected, g_init.expected_len);
       gtav_status_event(GTAV_MENU_EVENT_HOOK_DRY_RUN_PASSED, "host-validated hook dry-run passed");
-    } else if (GTAV_MENU_HOOK_NATIVE_HANDLER_SLOT && !dry_run && !GTAV_MENU_ENABLE_LIVE_HOOK) {
-      hook_install_failed(GTAV_MENU_ERROR_LIVE_HOOK_DISABLED, "live handler slot build disabled",
-                          "live handler slot build disabled; rebuild only after slot review", NULL,
-                          0);
-    } else if (GTAV_MENU_HOOK_NATIVE_HANDLER_SLOT &&
-               install_native_handler_slot(hook_body, dry_run) != 0) {
-      gtav_status_set_hook(GTAV_MENU_HOOK_INSTALL_FAILED, (uintptr_t)g_init.hook_addr,
-                           g_init.hook_length, g_init.expected, g_init.expected_len);
-      gtav_logf("native handler slot install failed; continuing worker tick only");
-      gtav_status_set_state(GTAV_MENU_STATE_RUNNING);
-    } else if (GTAV_MENU_HOOK_NATIVE_HANDLER_SLOT) {
-      gtav_logf("native handler slot path selected");
-    } else if (!(!dry_run && GTAV_MENU_HOST_VALIDATED_LIVE_HOOK) &&
-               gtav_detour_validate((uintptr_t)g_init.hook_addr, g_init.expected,
+    } else if (gtav_detour_validate((uintptr_t)g_init.hook_addr, g_init.expected,
                                     g_init.expected_len) != 0) {
       gtav_status_set_hook(GTAV_MENU_HOOK_VALIDATION_FAILED, (uintptr_t)g_init.hook_addr,
                            g_init.hook_length, NULL, 0);
@@ -589,66 +370,9 @@ static void install_frame_hook(void) {
                            g_init.hook_length, g_frame_detour.original,
                            frame_detour_original_len());
       gtav_status_event(GTAV_MENU_EVENT_HOOK_DRY_RUN_PASSED, "hook dry-run passed");
-    } else if (!GTAV_MENU_ENABLE_LIVE_HOOK) {
+    } else {
       hook_install_failed(GTAV_MENU_ERROR_LIVE_HOOK_DISABLED, "live hook build disabled",
                           "live hook build disabled; rebuild only after ABI review", NULL, 0);
-    } else if (!dry_run && GTAV_MENU_HOST_VALIDATED_LIVE_HOOK &&
-               GTAV_MENU_LIVE_HOOK_STAGE == GTAV_MENU_LIVE_HOOK_STAGE_GATEWAY) {
-      if (gtav_detour_prepare_trampoline_prevalidated(
-              &g_frame_detour, (uintptr_t)g_init.hook_addr, g_init.hook_length, g_init.expected,
-              g_init.expected_len, &trampoline_original) != 0) {
-        hook_install_failed(GTAV_MENU_ERROR_HOOK_INSTALL_FAILED, "gateway preflight failed",
-                            "host-validated gateway preflight failed; continuing worker tick only",
-                            g_frame_detour.original, frame_detour_original_len());
-      } else {
-        gtav_status_set_hook(GTAV_MENU_HOOK_DRY_RUN_PASSED, (uintptr_t)g_init.hook_addr,
-                             g_init.hook_length, g_frame_detour.original,
-                             frame_detour_original_len());
-        gtav_status_event(GTAV_MENU_EVENT_HOOK_DRY_RUN_PASSED,
-                          "host-validated live gateway preflight passed");
-      }
-    } else if (!dry_run && GTAV_MENU_HOST_VALIDATED_LIVE_HOOK &&
-               GTAV_MENU_LIVE_HOOK_STAGE == GTAV_MENU_LIVE_HOOK_STAGE_PROTECT) {
-      int preflight_rc = gtav_detour_prepare_trampoline_prevalidated(
-          &g_frame_detour, (uintptr_t)g_init.hook_addr, g_init.hook_length, g_init.expected,
-          g_init.expected_len, &trampoline_original);
-      if (preflight_rc == 0) {
-        preflight_rc =
-            gtav_detour_probe_patch_protection((uintptr_t)g_init.hook_addr, g_init.hook_length);
-      }
-      if (preflight_rc != 0) {
-        gtav_detour_restore(&g_frame_detour);
-        hook_install_failed(
-            GTAV_MENU_ERROR_HOOK_INSTALL_FAILED, "protection preflight failed",
-            "host-validated protection preflight failed; continuing worker tick only",
-            g_frame_detour.original, frame_detour_original_len());
-      } else {
-        gtav_status_set_hook(GTAV_MENU_HOOK_DRY_RUN_PASSED, (uintptr_t)g_init.hook_addr,
-                             g_init.hook_length, g_frame_detour.original,
-                             frame_detour_original_len());
-        gtav_status_event(GTAV_MENU_EVENT_HOOK_DRY_RUN_PASSED,
-                          "host-validated live protection preflight passed");
-      }
-    } else if ((!GTAV_MENU_HOST_VALIDATED_LIVE_HOOK &&
-                gtav_detour_install_trampoline(&g_frame_detour, (uintptr_t)g_init.hook_addr,
-                                               hook_body, g_init.hook_length, g_init.expected,
-                                               g_init.expected_len, &trampoline_original) != 0) ||
-               (GTAV_MENU_HOST_VALIDATED_LIVE_HOOK &&
-                gtav_detour_install_trampoline_prevalidated_publish(
-                    &g_frame_detour, (uintptr_t)g_init.hook_addr, hook_body, g_init.hook_length,
-                    g_init.expected, g_init.expected_len, publish_trampoline_original, NULL,
-                    &trampoline_original) != 0)) {
-      hook_install_failed(GTAV_MENU_ERROR_HOOK_INSTALL_FAILED, "trampoline install failed",
-                          "trampoline hook install failed; continuing worker tick only",
-                          g_frame_detour.original, frame_detour_original_len());
-    } else {
-      if (!GTAV_MENU_HOST_VALIDATED_LIVE_HOOK) {
-        set_trampoline_original(trampoline_original);
-      }
-      gtav_status_set_hook(GTAV_MENU_HOOK_INSTALLED, (uintptr_t)g_init.hook_addr,
-                           g_init.hook_length, g_frame_detour.original,
-                           frame_detour_original_len());
-      gtav_status_event(GTAV_MENU_EVENT_HOOK_INSTALLED, "hook installed");
     }
   } else {
     gtav_logf("hook install disabled; using worker tick proof");
@@ -664,11 +388,6 @@ void gtav_menu_worker_tick(void) {
   unsigned long long tick = ++g_ticks;
   gtav_status_tick(tick);
   consume_command_mailbox();
-#if GTAV_RENDER_DIAG_ISOLATED
-  gtav_quit_guard_tick();
-  gtav_native_bridge_worker_tick(tick, gtav_menu_controller_visible() && !g_stop_requested);
-  return;
-#endif
   if ((tick % 30u) == 0) {
     consume_command_file();
   }
@@ -734,8 +453,6 @@ void gtav_menu_worker_tick(void) {
       GTAV_LOGI("frame probe ctx=0x%llx tls_ctx_off=0x%llx",
                 (unsigned long long)probe.last_script_context,
                 (unsigned long long)probe.tls_ctx_off);
-      GTAV_LOGI("frame probe nt=0x%llx ntv=0x%llx", (unsigned long long)probe.last_native_thread,
-                (unsigned long long)probe.last_native_thread_vtable);
     }
   }
 #endif
@@ -768,11 +485,6 @@ int gtav_menu_render_phase_tick(unsigned long long epoch) {
 }
 
 void gtav_menu_set_visible(int visible) {
-#if GTAV_RENDER_DIAG_ISOLATED
-  gtav_menu_controller_store_visible(visible);
-  gtav_status_set_visible(gtav_menu_controller_visible());
-  return;
-#endif
   gtav_menu_controller_apply_visible(visible);
   const int now = gtav_menu_controller_visible();
   gtav_status_set_visible(now);
@@ -803,7 +515,6 @@ static void remove_inject_lock(void) {
 
 int gtav_menu_shutdown(void) {
   int hook_was_installed = g_frame_detour.installed;
-  int handler_slot_was_installed = g_handler_slot_installed;
   int cleanup_failed = 0;
 
   gtav_status_set_state(GTAV_MENU_STATE_STOPPING);
@@ -823,9 +534,9 @@ int gtav_menu_shutdown(void) {
 #endif
   gtav_logf(
       "shutdown last-words: ticks=%llu hook_calls=%u jobs_run=%u jobs_dropped=%u "
-      "frame_active=%d pad_parked=%d frame_detour=%d handler_slot=%d",
+      "frame_active=%d pad_parked=%d frame_detour=%d",
       (unsigned long long)g_ticks, fh_calls, fh_jobs, fh_dropped, fh_active,
-      gtav_pad_input_is_parked(), hook_was_installed, handler_slot_was_installed);
+      gtav_pad_input_is_parked(), hook_was_installed);
   // Stand the renderer down before we touch hooks: the frame hook stays active until it is
   // restored below, so a late game-thread fire would otherwise still run the draw canary. Parking
   // here also matches the force-close path (quit_guard), keeping teardown render-inert either way.
@@ -837,8 +548,14 @@ int gtav_menu_shutdown(void) {
     cleanup_failed = 1;
   }
 #endif
-#if GTAV_MENU_ENABLE_NATIVE_FEATURES && !GTAV_RENDER_DIAG_ISOLATED
+#if GTAV_MENU_ENABLE_NATIVE_FEATURES
   gtav_features_shutdown();
+  if (gtav_features_shutdown_busy()) {
+    gtav_status_set_error(GTAV_MENU_ERROR_SHUTDOWN_FAILED,
+                          "owned resources remain; module retained");
+    gtav_status_set_state(GTAV_MENU_STATE_ERROR);
+    return -1;
+  }
 #endif
   gtav_pad_input_wait_menu_buttons_released(GTAV_MENU_SHUTDOWN_INPUT_RELEASE_USEC);
 
@@ -851,13 +568,6 @@ int gtav_menu_shutdown(void) {
     cleanup_failed = 1;
   }
 
-  if (handler_slot_was_installed) {
-    if (restore_native_handler_slot() == 0) {
-      hook_was_installed = 0;
-    } else {
-      cleanup_failed = 1;
-    }
-  }
 #if GTAV_MENU_ENABLE_FRAME_HOOK
   gtav_logf("shutdown: restoring frame hook (external-install .text jump stays a passthrough)");
   if (gtav_frame_hook_restore() != 0) cleanup_failed = 1;
@@ -879,11 +589,6 @@ int gtav_menu_shutdown(void) {
     return -1;
   }
 
-  g_control_update_step_original = NULL;
-  g_draw_rect_native_original = NULL;
-  g_handler_slot_addr = 0;
-  g_handler_slot_original = 0;
-  g_handler_slot_replacement = 0;
   gtav_native_bridge_set_draw_rect_call_override(0);
   g_initialized = 0;
   gtav_status_set_initialized(0);
@@ -899,25 +604,13 @@ int gtav_menu_cam_exists_i32(int cam) {
   return cam;
 }
 
+// The dry-run detour's destination. Nothing chains to an original: no live hook is installed.
 void gtav_menu_control_update_step_hook(void) {
-#if !GTAV_MENU_HOOK_SKIP_ORIGINAL
-  GtavControlUpdateStepFn original = g_control_update_step_original;
-  if (original) {
-    original();
-  }
-#endif
   gtav_menu_frame_tick();
 }
 
 void gtav_menu_draw_rect_native_hook(void* native_arg) {
-#if GTAV_MENU_HOOK_SKIP_ORIGINAL
   (void)native_arg;
-#else
-  GtavDrawRectNativeFn original = g_draw_rect_native_original;
-  if (original) {
-    original(native_arg);
-  }
-#endif
   gtav_menu_frame_tick();
 }
 

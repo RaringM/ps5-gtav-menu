@@ -61,8 +61,11 @@ from gtavmenu_tools.asset_textures import (  # noqa: E402
     inspect_legacy_dictionary,
     linear_mip_sizes,
 )
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.vehicle_repair_inputs import (  # noqa: E402
     FixtureError,
+    RepairError,
     copy_fixture,
     resource_path,
     validate_fixture,
@@ -106,7 +109,7 @@ def repair_strides(payload: bytearray, header: dict) -> list[dict]:
         elif not full_stride:
             stride = row["stride"]
         if not keep:
-            raise SystemExit(refusal)
+            raise RepairError(refusal)
         repair = {
             "texture": row["name"],
             "format": row["format"],
@@ -130,9 +133,9 @@ def repair_strides(payload: bytearray, header: dict) -> list[dict]:
     for row, _, _, end, refusal in plans:
         try:
             _inside(row, row["graphicsOffset"], end, header, spans)
-        except SystemExit:
+        except RepairError:
             if refusal is not None:
-                raise SystemExit(refusal) from None
+                raise RepairError(refusal) from None
             raise
     for row, stride, keep, _, _ in plans:
         struct.pack_into("<H", payload, row["systemOffset"] + STRIDE_FIELD, stride)
@@ -144,17 +147,17 @@ def repair_strides(payload: bytearray, header: dict) -> list[dict]:
             if SPECIAL in row["issues"]:  # a render-target placeholder (KoRn a45 script_rt_dials_race): dropped next
                 continue
             if row["issues"] or not row["linearPayloadValidated"]:
-                raise SystemExit(f"{repair['texture']}: still invalid after the stride repair: {row['issues']}")
+                raise RepairError(f"{repair['texture']}: still invalid after the stride repair: {row['issues']}")
     return repairs
 
 
 def _inside(row: dict, start: int, end: int, header: dict, spans: dict) -> None:
     """Refuse a repaired chain [start, end) that leaves the graphics pages or reaches another texture's data."""
     if end > header["graphicsBytes"]:
-        raise SystemExit(f"{row['name']}: the {row['format']} chain ends past the graphics pages; data missing")
+        raise RepairError(f"{row['name']}: the {row['format']} chain ends past the graphics pages; data missing")
     for name, (other_start, other_end) in spans.items():
         if name != row["name"] and start < other_end and other_start < end:
-            raise SystemExit(f"{row['name']}: the {row['format']} chain overlaps {name}'s data; data missing")
+            raise RepairError(f"{row['name']}: the {row['format']} chain overlaps {name}'s data; data missing")
 
 
 def _matching_prefix(stored: list[int], linear: list[int]) -> int:
@@ -181,7 +184,7 @@ def drop_render_targets(payload: bytearray, header: dict) -> list[dict]:
     ]
     kept = [entry for entry in entries if entry[0] not in special]
     if len(kept) != hc - len(special) or not kept:
-        raise SystemExit("render-target placeholder removal would leave the dictionary inconsistent or empty")
+        raise RepairError("render-target placeholder removal would leave the dictionary inconsistent or empty")
     for index in range(hc):
         name_hash, pointer = kept[index] if index < len(kept) else (0, 0)
         struct.pack_into("<I", payload, hp + 4 * index, name_hash)
@@ -190,7 +193,7 @@ def drop_render_targets(payload: bytearray, header: dict) -> list[dict]:
     struct.pack_into("<H", payload, 56, len(kept))
     for _, row in sorted(special.items()):
         if SCRIPT_TEXTURE_MARKER not in row["name"].lower():
-            raise SystemExit(f"{row['name']}: special handling without the {SCRIPT_TEXTURE_MARKER} marker")
+            raise RepairError(f"{row['name']}: special handling without the {SCRIPT_TEXTURE_MARKER} marker")
         drops.append(
             {
                 "texture": row["name"],
@@ -202,6 +205,7 @@ def drop_render_targets(payload: bytearray, header: dict) -> list[dict]:
     return drops
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -243,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
         "resources": repairs,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "repairs": repairs}))
     return 0
 

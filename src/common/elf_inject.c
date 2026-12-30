@@ -470,11 +470,10 @@ static int map_segments(int pid, uint64_t expected_app_id, const uint8_t* elf, s
   }
   if (preallocated != 0) {
     // The caller already owns memory in the target -- on this firmware that comes from the
-    // ptrace-free cave bootstrap, because gtav_proc_alloc_exec must PT_ATTACH and that permanently
-    // breaks the game's streaming I/O. Nothing here allocates, so
-    // there is no ambiguous allocation to quarantine either.
-    // Bound-check BEFORE the first byte goes out. Checking afterwards reports a failure for writes
-    // that have already landed past the end of the region.
+    // game-thread cave bootstrap, because the SDK allocation hook refuses target stops that
+    // permanently breaks the game's streaming I/O. Nothing here allocates, so there is no ambiguous
+    // allocation to quarantine either. Bound-check BEFORE the first byte goes out. Checking
+    // afterwards reports a failure for writes that have already landed past the end of the region.
     if (reserved != 0 && (uint64_t)out->image_size > reserved) {
       FAILR(10, "image 0x%x exceeds the reserved 0x%llx", out->image_size,
             (unsigned long long)reserved);

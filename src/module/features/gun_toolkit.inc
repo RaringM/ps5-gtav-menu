@@ -1,18 +1,19 @@
 // Gun toolkit (Gravity / Teleport / Kaboom guns).
 //
 // Source fragment of features.cpp, textually included AFTER noclip.inc / fly.inc / object_move.inc
-// inside its anonymous namespace -- reuses noclip's libm-free trig + control reads, object_move's
-// camera-origin helper (object_move_cam_coord) and the synchronous shape-test (raycast) idiom with
-// the 24-byte scrVector out-param, fly_hook_ready(), and the Vec3 / g_n / invoke helpers. Not a
-// standalone TU.
+// inside namespace gtavmenu::features -- reuses noclip's libm-free trig + control reads,
+// object_move's camera-origin helper (object_move_cam_coord) and the synchronous shape-test
+// (raycast) idiom with the 24-byte scrVector out-param, fly_hook_ready(), and the Vec3 / g_n /
+// invoke helpers. Not a standalone TU.
 //
 // One "active gun" at a time (a single volatile mode, NOT three saved toggles -- mutually exclusive
 // is the natural UX and it conserves the scarce toggle mask). The per-frame driver runs on the GAME
 // thread from gtav_features_game_thread_tick(): it raycasts the camera aim each frame and, on the
 // fire button, applies the selected effect at the hit point. The raycast + ADD_EXPLOSION natives
-// fault on the scePad worker thread, so the driver is game-thread-only (and the cycler refuses until
-// the frame hook is live, like fly / autopilot / noclip). The mode enum/labels and the cycler live
-// OUTSIDE the frame-hook gate so gtav_features_value_label + the cycler compile in a no-hook build.
+// fault on the scePad worker thread, so the driver is game-thread-only (and the cycler refuses
+// until the frame hook is live, like fly / autopilot / noclip). The mode enum/labels and the cycler
+// live OUTSIDE the frame-hook gate so gtav_features_value_label + the cycler compile in a no-hook
+// build.
 
 enum {
   GTAV_GUN_NONE = 0,
@@ -48,9 +49,9 @@ static volatile float g_gun_last_y;
 static volatile float g_gun_last_z;
 
 #if GTAV_MENU_ENABLE_FRAME_HOOK
-static const float GTAV_GUN_PROBE_LEN = 1000.0f;       // aim ray length (metres)
-static const float GTAV_GUN_TELEPORT_ZOFF = 1.0f;      // land on top of the hit surface, not inside
-static const int GTAV_GUN_INPUT_FIRE = 24;             // INPUT_ATTACK (R2)
+static const float GTAV_GUN_PROBE_LEN = 1000.0f;   // aim ray length (metres)
+static const float GTAV_GUN_TELEPORT_ZOFF = 1.0f;  // land on top of the hit surface, not inside
+static const int GTAV_GUN_INPUT_FIRE = 24;         // INPUT_ATTACK (R2)
 // Gravity gun as telekinesis: the grabbed entity floats GTAV_GUN_GRAVITY_HOLD_DIST metres in front
 // of the aim and is pulled toward that point each frame (proportional gain), with the speed clamped
 // so it follows the aim instead of slamming into the player. Releasing R2 flings it forward.
@@ -60,16 +61,16 @@ static const int GTAV_GUN_INPUT_FIRE = 24;             // INPUT_ATTACK (R2)
 // values -- confirm on hardware.
 static const float GTAV_GUN_GRAVITY_HOLD_DIST = 11.0f;  // float distance in front of the camera (m)
 static const float GTAV_GUN_GRAVITY_GAIN = 3.0f;        // proportional velocity gain (1/s)
-static const float GTAV_GUN_GRAVITY_MAX_MPS = 14.0f;    // clamp so it tracks gently, never rockets in
-static const float GTAV_GUN_GRAVITY_LAUNCH = 40.0f;    // fling speed on release (m/s)
-static const float GTAV_GUN_LAUNCH_IMPULSE = 60.0f;    // Launch-gun forward impulse magnitude
-static const float GTAV_GUN_IMPACT_EPS2 = 0.0625f;     // (0.25 m)^2: a fresh impact moved this far
+static const float GTAV_GUN_GRAVITY_MAX_MPS = 14.0f;  // clamp so it tracks gently, never rockets in
+static const float GTAV_GUN_GRAVITY_LAUNCH = 40.0f;   // fling speed on release (m/s)
+static const float GTAV_GUN_LAUNCH_IMPULSE = 60.0f;   // Launch-gun forward impulse magnitude
+static const float GTAV_GUN_IMPACT_EPS2 = 0.0625f;    // (0.25 m)^2: a fresh impact moved this far
 
 static uint32_t g_gun_last_frame = 0;
-static int g_gun_fire_prev = 0;        // edge latch (no *_JUST_PRESSED native resolved)
-static int g_gravity_held_ent = 0;     // entity currently suspended by the gravity gun (0 = none)
-static int g_gun_have_impact = 0;      // a weapon impact has been recorded (dedup baseline valid)
-static Vec3 g_gun_last_impact;         // last impact point we acted on (fresh-shot edge detection)
+static int g_gun_fire_prev = 0;     // edge latch (no *_JUST_PRESSED native resolved)
+static int g_gravity_held_ent = 0;  // entity currently suspended by the gravity gun (0 = none)
+static int g_gun_have_impact = 0;   // a weapon impact has been recorded (dedup baseline valid)
+static Vec3 g_gun_last_impact;      // last impact point we acted on (fresh-shot edge detection)
 
 // Per-frame driver, run on the game/script thread from gtav_features_game_thread_tick(). Raycasts
 // the camera aim and applies the active gun's effect when Fire is held (gravity) or pressed
@@ -166,7 +167,8 @@ static void gun_toolkit_game_thread_tick(void) {
   if (!impact_edge) return;
   g_gun_fire_detected++;  // a real shot landed; proceeding to raycast for the aimed entity/point
 
-  // Raycast along the camera forward to resolve the entity/surface the shot was aimed at (same basis
+  // Raycast along the camera forward to resolve the entity/surface the shot was aimed at (same
+  // basis
   // + 24-byte scrVector out-param shape as the object spawner's surface snap). flags:
   // vehicles(2)+peds(4)+objects(16), plus world(1) for the teleport/kaboom guns (which can target
   // terrain); gravity/launch/freeze/ragdoll target entities only. options 7.
@@ -176,13 +178,11 @@ static void gun_toolkit_game_thread_tick(void) {
   // Clone/Ragdoll target peds only (those natives need a ped) -> ped bit 4; gravity/launch/freeze
   // target entities (no world); the rest (teleport/kaboom) also hit terrain.
   const int flags = (gun == GTAV_GUN_CLONE || gun == GTAV_GUN_RAGDOLL) ? 4
-                    : (gun == GTAV_GUN_GRAVITY || gun == GTAV_GUN_LAUNCH ||
-                       gun == GTAV_GUN_FREEZE)
+                    : (gun == GTAV_GUN_GRAVITY || gun == GTAV_GUN_LAUNCH || gun == GTAV_GUN_FREEZE)
                         ? (2 | 4 | 16)
                         : (1 | 2 | 4 | 16);
-  const int h =
-      invoke_return<int>(g_n.start_shape_test_probe, cam.x, cam.y, cam.z, ex, ey, ez, flags, ignore,
-                         7);
+  const int h = invoke_return<int>(g_n.start_shape_test_probe, cam.x, cam.y, cam.z, ex, ey, ez,
+                                   flags, ignore, 7);
   int hit_flag = 0;
   int hit_ent = 0;
   uint64_t end_sv[3] = {0, 0, 0};
@@ -238,8 +238,8 @@ static void gun_toolkit_game_thread_tick(void) {
       g_gun_effect_applied++;
     }
   } else if (gun == GTAV_GUN_RAGDOLL) {
-    // Ragdoll gun: knock the hit ped into a ragdoll (the probe targeted peds only). SET_PED_TO_RAGDOLL
-    // mutates the ped task tree, safe here on the game/script thread.
+    // Ragdoll gun: knock the hit ped into a ragdoll (the probe targeted peds only).
+    // SET_PED_TO_RAGDOLL mutates the ped task tree, safe here on the game/script thread.
     if (hit_ent && g_n.set_ped_to_ragdoll && g_n.does_entity_exist &&
         invoke_return<int>(g_n.does_entity_exist, hit_ent)) {
       // SET_PED_TO_RAGDOLL(ped, time1, time2, ragdollType, p4, p5, p6).
@@ -247,8 +247,9 @@ static void gun_toolkit_game_thread_tick(void) {
       g_gun_effect_applied++;
     }
   } else if (gun == GTAV_GUN_FREEZE) {
-    // Freeze gun: lock the hit entity in place (FREEZE_ENTITY_POSITION, modify-existing). World-only
-    // hits (no entity) are ignored. does_entity_exist guards a stale/invalid handle from the probe.
+    // Freeze gun: lock the hit entity in place (FREEZE_ENTITY_POSITION, modify-existing).
+    // World-only hits (no entity) are ignored. does_entity_exist guards a stale/invalid handle from
+    // the probe.
     if (hit_ent && g_n.freeze_entity_position && g_n.does_entity_exist &&
         invoke_return<int>(g_n.does_entity_exist, hit_ent)) {
       invoke_void(g_n.freeze_entity_position, hit_ent, 1);
@@ -256,8 +257,8 @@ static void gun_toolkit_game_thread_tick(void) {
     }
   } else if (gun == GTAV_GUN_CLONE) {
     // Clone gun: duplicate the aimed ped (the probe targeted peds only). CLONE_PED allocates a ped,
-    // but this tick runs on the game/script thread. Track the clone so Clear Spawned Peds removes it;
-    // with the ped roster full the gun does nothing.
+    // but this tick runs on the game/script thread. Track the clone so Clear Spawned Peds removes
+    // it; with the ped roster full the gun does nothing.
     if (hit_ent && g_n.clone_ped && g_n.does_entity_exist &&
         invoke_return<int>(g_n.does_entity_exist, hit_ent) && spawned_ped_room() > 0) {
       // CLONE_PED(ped, isNetwork, bScriptHostPed, copyHeadBlend) -> Ped.

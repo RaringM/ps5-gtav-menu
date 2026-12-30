@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included after custom_rpf.inc.
+// Source fragment of custom_packs.cpp, textually included after custom_rpf.inc.
 //
 // CUSTOM_PACKS=1 host-debug texture card for the last requested pack card (`menu-ctl.sh
 // pack-request N`, then `pack-card-show`). The game thread owns every streaming native; the worker
@@ -31,7 +31,9 @@ static uint32_t g_card_publishes;
 // on the game thread (hide, switch, re-check), so the worker never draws a dictionary that the
 // show path has not just confirmed resident.
 static uint32_t g_card_member;  // n > 0: pack card n - 1; 0: none chosen yet
-static int card_requested(void) { return g_rpf_request_attempted; }
+static int card_requested(void) {
+  return g_rpf_request_attempted;
+}
 static const char* card_dict(void) {
   const uint32_t member = __atomic_load_n(&g_card_member, __ATOMIC_ACQUIRE);
   return member && member <= (uint32_t)g_pack.card_count ? g_pack.cards[member - 1u].dict : "";
@@ -45,9 +47,8 @@ static const char* card_texture(void) {
 // its first 159 characters: ordinary names fit; long dictionary/texture pairs need the klog.
 static void card_shown_note(uint32_t width, uint32_t height, uint32_t flags) {
   char line[256];  // Two 63-character names and the full uint32_t dimensions/flags fit.
-  snprintf(line, sizeof(line),
-           "GTAVMenu pack card shown dict=%s tex=%s res=%ux%u flags=0x%x", card_dict(),
-           card_texture(), (unsigned)width, (unsigned)height, (unsigned)flags);
+  snprintf(line, sizeof(line), "GTAVMenu pack card shown dict=%s tex=%s res=%ux%u flags=0x%x",
+           card_dict(), card_texture(), (unsigned)width, (unsigned)height, (unsigned)flags);
   gtav_status_event(GTAV_MENU_EVENT_NATIVE_SHELL, line + 9);
   gtav_worker_klog(line);
 }
@@ -83,7 +84,7 @@ static void card_hide(void) {
   __atomic_store_n(&g_card_res_h, 0u, __ATOMIC_RELAXED);
 }
 
-static uint32_t show_pack_card(uint32_t param) {
+uint32_t show_pack_card(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_SHOW_PACK_CARD;
 #if !GTAV_MENU_CUSTOM_PACK_ENGINE
   // A card's dictionary is a member of a registered pack archive.
@@ -146,7 +147,7 @@ static uint32_t show_pack_card(uint32_t param) {
   return ok(action, message);
 }
 
-static uint32_t release_pack_card(uint32_t param) {
+uint32_t release_pack_card(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_RELEASE_PACK_CARD;
   if (param != 1u) {
     if (!card_requested()) return unavailable(action, "no texture dictionary has been requested");
@@ -200,13 +201,13 @@ extern "C" void gtav_features_custom_card_published(uint64_t generation, int dra
 
 #else
 
-static uint32_t show_pack_card(uint32_t param) {
+uint32_t show_pack_card(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_SHOW_PACK_CARD,
                      "pack card requires CUSTOM_PACKS=1 phase build");
 }
 
-static uint32_t release_pack_card(uint32_t param) {
+uint32_t release_pack_card(uint32_t param) {
   (void)param;
   return unavailable(GTAV_NATIVE_SHELL_ACTION_RELEASE_PACK_CARD,
                      "pack card requires CUSTOM_PACKS=1 phase build");

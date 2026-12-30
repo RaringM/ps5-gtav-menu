@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from gtavmenu_tools import audio_rel, weapon_wheel
+from gtavmenu_tools.io import sha256_file
 
 MAGIC = "GTAVPACK,1"
 DESCRIPTOR_MAX = 8192
@@ -511,10 +512,6 @@ def parse(text: str) -> RuntimePack:
             raise RuntimePackError(f"unexpected line {line!r}")
     validate(pack)
     return pack
-
-
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def files(pack: RuntimePack) -> list[tuple[str, int, str]]:

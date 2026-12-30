@@ -65,13 +65,23 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Protocol
 
-from gtavmenu_tools import rpf7, rpf_toc, runtime_pack, weapon_wheel
-from gtavmenu_tools.asset_formats import Limits, rpf_members
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import rpf7, rpf_toc, runtime_pack, weapon_wheel  # noqa: E402
+from gtavmenu_tools.asset_formats import Limits, rpf_members  # noqa: E402
+from gtavmenu_tools.custom_pack_schema import CustomPackSchemaError, staged_pack_directory  # noqa: E402
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 # Retail paths whose archives are (or may be) registered as overlays; a stock member found only
 # there is refused by the worker's override gate.
 _OVERLAY_HINTS = ("dlcpacks/", "dlc_patch/")
+
+
+class BuildError(ToolError):
+    """Pack input or a built archive this tool refuses; main() prints the message and exits 1."""
 
 
 class TableKeys(Protocol):
@@ -153,7 +163,7 @@ def _spawn(spec: str) -> tuple[str, str, str]:
     kind, sep, rest = spec.partition(":")
     model, sep2, text = rest.partition("=")
     if not sep or not sep2 or kind not in runtime_pack.SPAWN_KINDS:
-        raise SystemExit(f"--spawn {spec!r}: expected KIND:MODEL=TEXT, KIND one of {runtime_pack.SPAWN_KINDS}")
+        raise BuildError(f"--spawn {spec!r}: expected KIND:MODEL=TEXT, KIND one of {runtime_pack.SPAWN_KINDS}")
     return kind, model, text
 
 
@@ -162,14 +172,14 @@ def _find(keys: TableKeys | None, blob: bytes, archive_name: str, path: str) -> 
     try:
         return rpf7.find_entry(blob, archive_name, path, _decrypt(keys))
     except rpf7.Rpf7Error as error:
-        raise SystemExit(str(error)) from None
+        raise BuildError(str(error)) from None
 
 
 def _inflate(stored: bytes, label: str) -> bytes:
     try:
         return rpf7.inflate_resource(stored, label)
     except rpf7.Rpf7Error as error:
-        raise SystemExit(str(error)) from None
+        raise BuildError(str(error)) from None
 
 
 def _retail_member(keys: TableKeys | None, spec: str) -> tuple[str, bytes, int, int, bytes]:
@@ -177,7 +187,7 @@ def _retail_member(keys: TableKeys | None, spec: str) -> tuple[str, bytes, int, 
     archive_path, _, inner = source.partition(":")
     entry = _find(keys, Path(archive_path).read_bytes(), "dlc.rpf", inner)
     if entry["kind"] != "res":
-        raise SystemExit(f"{inner} is not a resource")
+        raise BuildError(f"{inner} is not a resource")
     stored = entry["blob"][entry["offset"] : entry["offset"] + entry["size"]]
     return name, stored, entry["a"], entry["b"], _inflate(stored, inner)
 
@@ -187,7 +197,7 @@ def _loose_member(spec: str) -> tuple[str, bytes, int, int, bytes]:
     try:
         stored, sysf, gfxf, raw = rpf7.loose_resource(Path(path).read_bytes(), path)
     except rpf7.Rpf7Error as error:
-        raise SystemExit(str(error)) from None
+        raise BuildError(str(error)) from None
     return name, stored, sysf, gfxf, raw
 
 
@@ -197,7 +207,7 @@ def _map_places(specs: list[str], maps: list[str]) -> dict[str, tuple[int, int, 
         name, _, rest = spec.partition("=")
         coords, _, text = rest.partition(":")
         if name not in maps or name in places:
-            raise SystemExit(f"--map-place {spec!r}: not a --map member or repeated")
+            raise BuildError(f"--map-place {spec!r}: not a --map member or repeated")
         x, y, z = (int(v) for v in coords.split(","))
         places[name] = (x, y, z, text)
     return places
@@ -210,9 +220,9 @@ def _places(specs: list[str]) -> list[tuple[int, int, int, str]]:
         try:
             x, y, z = (int(v) for v in coords.split(","))
         except ValueError:
-            raise SystemExit(f"--place {spec!r}: expected X,Y,Z:TEXT (whole metres)") from None
+            raise BuildError(f"--place {spec!r}: expected X,Y,Z:TEXT (whole metres)") from None
         if not sep:
-            raise SystemExit(f"--place {spec!r}: expected X,Y,Z:TEXT (whole metres)")
+            raise BuildError(f"--place {spec!r}: expected X,Y,Z:TEXT (whole metres)")
         places.append((x, y, z, text))
     return places
 
@@ -224,7 +234,7 @@ def _hides(specs: list[str]) -> list[tuple[str, int, int, int, int]]:
         try:
             x, y, z, radius = (int(v) for v in rest.split(","))
         except ValueError:
-            raise SystemExit(f"--hide {spec!r}: expected MODEL=X,Y,Z,RADIUS (whole metres)") from None
+            raise BuildError(f"--hide {spec!r}: expected MODEL=X,Y,Z,RADIUS (whole metres)") from None
         hides.append((model, x, y, z, radius))
     return hides
 
@@ -237,11 +247,11 @@ def _wheel_icons(specs: list[str], weapons: list[str]) -> list[tuple[str, str]]:
     for spec in specs:
         weapon, sep, donor = (part.strip().lower() for part in spec.partition("="))
         if not sep or not weapon or not donor:
-            raise SystemExit(f"--wheel-icon {spec!r}: expected WEAPON=DONOR")
+            raise BuildError(f"--wheel-icon {spec!r}: expected WEAPON=DONOR")
         if weapon not in own:
-            raise SystemExit(f"--wheel-icon {spec!r}: {weapon} is not a CWeaponInfo of a WEAPONINFO_FILE row")
+            raise BuildError(f"--wheel-icon {spec!r}: {weapon} is not a CWeaponInfo of a WEAPONINFO_FILE row")
         if donor in own:
-            raise SystemExit(f"--wheel-icon {spec!r}: the donor must be a retail weapon, not a pack weapon")
+            raise BuildError(f"--wheel-icon {spec!r}: the donor must be a retail weapon, not a pack weapon")
         rows.append((weapon, donor))
     return rows
 
@@ -259,9 +269,9 @@ def _tints(specs: list[str], spawns: list[tuple[str, str, str]], data: list[tupl
     for spec in specs:
         weapon, sep, value = (part.strip().lower() for part in spec.partition("="))
         if not sep or value not in runtime_pack.TINTS_VALUES:
-            raise SystemExit(f"--tints {spec!r}: expected WEAPON=palette or WEAPON=none")
+            raise BuildError(f"--tints {spec!r}: expected WEAPON=palette or WEAPON=none")
         if weapon not in weapons:
-            raise SystemExit(f"--tints {spec!r}: {weapon} is not a --spawn weapon row")
+            raise BuildError(f"--tints {spec!r}: {weapon} is not a --spawn weapon row")
         rows[weapon] = value
     for type_name, path in data:
         hint = _TINTS_HINT.search(path.read_bytes()) if type_name == "WEAPONINFO_FILE" else None
@@ -280,34 +290,34 @@ def _build_archive(keys: TableKeys | None, name: str, members: list, plain: bool
     TOC gate (gtavmenu_tools.rpf_toc.toc_span). plain=False: keyed table (needs `keys`).
     """
     if not plain and keys is None:
-        raise SystemExit(f"{name}: a keyed table needs the game's table keys")
+        raise BuildError(f"{name}: a keyed table needs the game's table keys")
     encrypt = None if plain else keys.encrypt_table
     try:
         archive = rpf7.build([m[:4] for m in members], name, encrypt)
     except rpf7.Rpf7Error as error:
-        raise SystemExit(f"{name}: {error}") from None
+        raise BuildError(f"{name}: {error}") from None
     if plain:
         try:
             rpf_toc.toc_span(archive)
             rpf_members(archive, Limits())
         except ValueError as error:
-            raise SystemExit(f"{name}: plain table readback failed ({error})") from None
+            raise BuildError(f"{name}: plain table readback failed ({error})") from None
     entries, _ = rpf7.read_table(archive, name, _decrypt(keys))
     expected = {m[0]: (rpf7.oversize_prefix(m[1]) if len(m[1]) >= rpf7.OVERSIZE else m[1], m[4]) for m in members}
     folders = {m[0].rpartition("/")[0] for m in members} - {""}
     try:
         paths = rpf7.entry_paths(entries)
     except rpf7.Rpf7Error as error:
-        raise SystemExit(f"{name}: readback table mismatch ({error})") from None
+        raise BuildError(f"{name}: readback table mismatch ({error})") from None
     files = {path: entry for entry, path in zip(entries[1:], paths[1:], strict=True) if entry["kind"] != "dir"}
     dirs = {path for entry, path in zip(entries[1:], paths[1:], strict=True) if entry["kind"] == "dir"}
     if entries[0]["kind"] != "dir" or sorted(files) != sorted(expected) or dirs != folders:
-        raise SystemExit(f"{name}: readback table mismatch")
+        raise BuildError(f"{name}: readback table mismatch")
     for path, entry in files.items():
         stored, raw = expected[path]
         back = archive[entry["offset"] : entry["offset"] + entry["size"]]
         if entry["kind"] != "res" or back != stored or _inflate(back, path) != raw:
-            raise SystemExit(f"{name}: readback payload mismatch for {path}")
+            raise BuildError(f"{name}: readback payload mismatch for {path}")
     return archive
 
 
@@ -325,13 +335,13 @@ def _map_deps(
         name, _, rest = spec.partition("=")
         typ, _, flag = rest.partition(":")
         if name not in maps or name in deps or flag not in ("", "interior", "retail") or not typ.endswith(".ptyp"):
-            raise SystemExit(f"--map-dep {spec!r}: needs a --map row, a typ and at most one dependency")
+            raise BuildError(f"--map-dep {spec!r}: needs a --map row, a typ and at most one dependency")
         if flag == "retail":
             if typ in typs:
-                raise SystemExit(f"--map-dep {spec!r}: ':retail' names a stock typ, not a --typ row")
+                raise BuildError(f"--map-dep {spec!r}: ':retail' names a stock typ, not a --typ row")
             stock.add(name)
         elif typ in retail:
-            raise SystemExit(f"--map-dep {spec!r}: a --retail-typ is loaded, never bound (or use ':retail')")
+            raise BuildError(f"--map-dep {spec!r}: a --retail-typ is loaded, never bound (or use ':retail')")
         elif typ not in typs:
             print(f"note: --map-dep {spec!r}: {typ} is not a --typ row; it must be another active pack's typ")
         deps[name] = (typ, flag == "interior")
@@ -343,7 +353,7 @@ def _typ_deps(specs: list[str], typs: list[str]) -> dict[str, str]:
     for spec in specs:
         typ, _, dep = spec.partition("=")
         if typ not in typs or typ in deps or not dep.endswith(".ptyp") or dep in typs or dep == typ:
-            raise SystemExit(f"--typ-dep {spec!r}: needs a --typ row, a stock typ and at most one dependency")
+            raise BuildError(f"--typ-dep {spec!r}: needs a --typ row, a stock typ and at most one dependency")
         deps[typ] = dep
     return deps
 
@@ -500,6 +510,7 @@ def _parser(with_keys: bool, default_listings: Path | None) -> argparse.Argument
     return parser
 
 
+@exit_on_tool_error
 def main(
     argv: list[str] | None = None,
     *,
@@ -619,9 +630,9 @@ def main(
         name: _build_archive(keys, name, [by_name[n] for n in listed], args.plain_toc)
         for name, listed in groups.items()
     }
-    resources = args.output_root / args.id / "resources"
-    if resources.exists():
-        raise SystemExit(f"refusing to overwrite {resources}")
+    destination = args.output_root / args.id
+    if destination.exists() or destination.is_symlink():
+        raise SystemExit(f"refusing to overwrite {destination}")
     archive = archives[args.archive]
     map_deps, retail_map_deps = _map_deps(args.map_dep, args.map, args.typ, args.retail_typ)
     pack = runtime_pack.RuntimePack(
@@ -663,12 +674,18 @@ def main(
         descriptor = runtime_pack.render(pack)
     except runtime_pack.RuntimePackError as error:
         raise SystemExit(f"invalid pack: {error}") from None
-    resources.mkdir(parents=True)
-    for name, blob in archives.items():
-        (resources / name).write_bytes(blob)
-    for _, path in data:
-        (resources / path.name).write_bytes(path.read_bytes())
-    (resources / "pack.cfg").write_text(descriptor, encoding="ascii", newline="\n")
+    try:
+        with staged_pack_directory(destination) as staged:
+            resources = staged / "resources"
+            resources.mkdir(parents=True)
+            for name, blob in archives.items():
+                (resources / name).write_bytes(blob)
+            for _, path in data:
+                (resources / path.name).write_bytes(path.read_bytes())
+            (resources / "pack.cfg").write_text(descriptor, encoding="ascii", newline="\n")
+    except (OSError, CustomPackSchemaError) as error:
+        raise BuildError(f"pack publication failed: {error}") from error
+    resources = destination / "resources"
     for name, blob in archives.items():
         # A plain table is keyed later by the worker with the same index (no key bytes needed here).
         if args.plain_toc or keys is None:

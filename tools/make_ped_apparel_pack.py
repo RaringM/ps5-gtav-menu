@@ -37,7 +37,6 @@ import hashlib
 import re
 import struct
 import sys
-import zlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -47,7 +46,8 @@ if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
 from gtavmenu_tools import rpf7, rpf_toc, runtime_pack  # noqa: E402
-from gtavmenu_tools.asset_formats import Limits, rpf_members  # noqa: E402
+from gtavmenu_tools.asset_formats import Limits, read_loose_rsc7, rpf_members, write_loose_rsc7  # noqa: E402
+from gtavmenu_tools.hashes import one_at_a_time  # noqa: E402
 from gtavmenu_tools.meta_resource import RESOURCE_BASE, Meta  # noqa: E402
 from gtavmenu_tools.ps5_texture_reader import parse_ps5_texture_dictionary  # noqa: E402
 
@@ -73,31 +73,17 @@ class ApparelError(ValueError):
 
 
 def joaat(text: str) -> int:
-    """Lower-case Jenkins one-at-a-time hash (atStringHash for plain names)."""
-    value = 0
-    for byte in text.lower().encode("ascii"):
-        value = (value + byte) & 0xFFFFFFFF
-        value = (value + (value << 10)) & 0xFFFFFFFF
-        value ^= value >> 6
-    value = (value + (value << 3)) & 0xFFFFFFFF
-    value ^= value >> 11
-    return (value + (value << 15)) & 0xFFFFFFFF
+    """Lower-case Jenkins one-at-a-time hash (atStringHash for plain names; ASCII only)."""
+    return one_at_a_time(text.lower().encode("ascii"))
 
 
 def read_rsc7(blob: bytes, label: str) -> tuple[bytes, bytes]:
     """(16-byte RSC7 header, inflated payload) of a loose resource."""
-    if blob[:4] != b"RSC7" or len(blob) < 17:
-        raise ApparelError(f"{label}: not a loose RSC7 resource")
-    stream = zlib.decompressobj(-15)
-    payload = stream.decompress(blob[16:])
-    if not stream.eof or stream.unused_data:
-        raise ApparelError(f"{label}: payload does not raw-inflate to its end")
-    return blob[:16], payload
+    return read_loose_rsc7(blob, label, ApparelError)
 
 
 def write_rsc7(header: bytes, payload: bytes) -> bytes:
-    deflate = zlib.compressobj(9, zlib.DEFLATED, -15)
-    return header + deflate.compress(payload) + deflate.flush()
+    return write_loose_rsc7(header, payload)
 
 
 # ---- pmt ----------------------------------------------------------------------------------------

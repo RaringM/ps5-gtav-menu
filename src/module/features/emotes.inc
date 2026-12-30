@@ -1,6 +1,6 @@
 // Self > Emotes: play a curated animation on the player ped, and cancel it.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace.
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features.
 //
 // REQUEST_ANIM_DICT streams the dict (NOT worker-safe, like REQUEST_MODEL) and TASK_PLAY_ANIM
 // mutates the ped task tree, so all the native work runs on the game-thread emote tick. PLAY/STOP

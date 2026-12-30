@@ -5,7 +5,7 @@
 # '#' and blank lines are ignored.
 #
 # Every model here was verified to exist in this game version's prop dump
-# (data/objects/menyoo-PropList.txt, the vendored Menyoo prop list). These are stock, reliably
+# (Menyoo's PropList.txt, from the PC-MenyooSP menyooStuff folder). These are stock, reliably
 # spawnable props -- map/LOD/proxy tiles are deliberately excluded. The runtime
 # still validates each with IS_MODEL_* before CREATE_OBJECT, so an unknown name
 # would degrade to "model not valid" rather than crash.

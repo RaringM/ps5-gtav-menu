@@ -44,8 +44,8 @@ static int crowd_clear(int automatic_only) {
   uint32_t out = 0;
   for (uint32_t i = 0; i < g_crowd_count; ++i) {
     CrowdPed entry = g_crowd[i];
-    const int alive = entry.handle > 0 &&
-        (!g_n.does_entity_exist || invoke_return<int>(g_n.does_entity_exist, entry.handle));
+    const int alive = entry.handle > 0 && (!g_n.does_entity_exist ||
+                                           invoke_return<int>(g_n.does_entity_exist, entry.handle));
     if (!alive) continue;
     if ((!automatic_only || entry.automatic) && g_n.delete_ped) {
       invoke_void(g_n.delete_ped, &entry.handle);
@@ -61,8 +61,8 @@ static int crowd_clear(int automatic_only) {
 
 static int crowd_natives_ready() {
   return g_n.player_ped_id && g_n.get_entity_coords && g_n.get_frame_count && g_n.get_game_timer &&
-      g_n.request_model && g_n.has_model_loaded && g_n.set_model_as_no_longer_needed &&
-      g_n.create_ped && g_n.delete_ped && g_n.does_entity_exist && g_n.get_ground_z_for_3d_coord;
+         g_n.request_model && g_n.has_model_loaded && g_n.set_model_as_no_longer_needed &&
+         g_n.create_ped && g_n.delete_ped && g_n.does_entity_exist && g_n.get_ground_z_for_3d_coord;
 }
 
 static uint32_t start_crowd() {
@@ -148,7 +148,10 @@ static uint32_t toggle_maintain_crowd() {
     ok(GTAV_NATIVE_SHELL_ACTION_SPAWN_CROWD, "crowd stopped: models or ground unavailable");
     return;
   }
-  if (!g_crowd_model) { g_crowd_next_auto = now + 333u; return; }
+  if (!g_crowd_model) {
+    g_crowd_next_auto = now + 333u;
+    return;
+  }
   if (!invoke_return<int>(g_n.has_model_loaded, g_crowd_model)) {
     if ((int32_t)(now - g_crowd_deadline) >= 0) {
       crowd_release_model();
@@ -173,8 +176,12 @@ static uint32_t toggle_maintain_crowd() {
       continue;
     }
     int handle = invoke_return<int>(g_n.create_ped, 4, g_crowd_model, x, y, z + 0.2f, 0.0f, 0, 0);
-    if (!handle) { ++g_crowd_failures; continue; }
-    if (g_n.set_entity_as_mission_entity) invoke_void(g_n.set_entity_as_mission_entity, handle, 1, 1);
+    if (!handle) {
+      ++g_crowd_failures;
+      continue;
+    }
+    if (g_n.set_entity_as_mission_entity)
+      invoke_void(g_n.set_entity_as_mission_entity, handle, 1, 1);
     if (g_n.task_wander_standard) invoke_void(g_n.task_wander_standard, handle, 10.0f, 10);
     g_crowd[g_crowd_count++] = {handle, automatic};
     if (!automatic) --g_crowd_pending;
@@ -182,5 +189,6 @@ static uint32_t toggle_maintain_crowd() {
   }
   crowd_release_model();
   g_crowd_next_auto = now + 333u;
-  __atomic_store_n(&g_crowd_busy, g_crowd_count != 0 || g_crowd_pending || maintain, __ATOMIC_RELEASE);
+  __atomic_store_n(&g_crowd_busy, g_crowd_count != 0 || g_crowd_pending || maintain,
+                   __ATOMIC_RELEASE);
 }

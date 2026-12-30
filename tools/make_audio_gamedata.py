@@ -27,16 +27,25 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from gtavmenu_tools import audio_rel, runtime_pack
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import audio_rel, runtime_pack  # noqa: E402
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
 
 _OUTPUT = re.compile(rf"[a-z0-9]{{1,{runtime_pack.AUDIO_CHUNK_MAX}}}_game\.rel")
+
+
+class GamedataError(ToolError):
+    """A game-data chunk or clone this tool refuses; main() prints the message and exits 1."""
 
 
 def _load(path: Path) -> audio_rel.RelChunk:
     try:
         return audio_rel.parse(path.read_bytes())
     except audio_rel.RelError as exc:
-        raise SystemExit(f"{path}: {exc}") from None
+        raise GamedataError(f"{path}: {exc}") from None
 
 
 def _find(sources: list[audio_rel.RelChunk], name: str) -> tuple[audio_rel.RelChunk, int]:
@@ -44,12 +53,12 @@ def _find(sources: list[audio_rel.RelChunk], name: str) -> tuple[audio_rel.RelCh
     for chunk in reversed(sources):
         if chunk.find(h) is not None:
             return chunk, h
-    raise SystemExit(f"{name} ({h:#010x}) is in none of the source chunks")
+    raise GamedataError(f"{name} ({h:#010x}) is in none of the source chunks")
 
 
 def car(args: argparse.Namespace) -> int:
     if not _OUTPUT.fullmatch(args.output.name):
-        raise SystemExit(f"output must be named <chunk>_game.rel (chunk [a-z0-9]{{1,31}}), not {args.output.name}")
+        raise GamedataError(f"output must be named <chunk>_game.rel (chunk [a-z0-9]{{1,31}}), not {args.output.name}")
     sources = [_load(p) for p in args.source]
     source, _ = _find(sources, args.donor)
     engines = None
@@ -66,10 +75,10 @@ def car(args: argparse.Namespace) -> int:
         body = audio_rel.clone_car(source, args.donor, engines)
         chunk = audio_rel.new_chunk(source.data[:4], [(new, body)])
     except audio_rel.RelError as exc:
-        raise SystemExit(str(exc)) from None
+        raise GamedataError(str(exc)) from None
     blob = audio_rel.build(chunk)
     if audio_rel.build(audio_rel.parse(blob)) != blob:
-        raise SystemExit("internal error: chunk does not round-trip")
+        raise GamedataError("internal error: chunk does not round-trip")
     args.output.write_bytes(blob)
     engine, granular = audio_rel.car_engines(chunk, new)
     print(
@@ -106,6 +115,7 @@ def check(args: argparse.Namespace) -> int:
     return 0
 
 
+@exit_on_tool_error
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)

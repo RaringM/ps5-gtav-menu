@@ -46,12 +46,12 @@ def write_stamp(output: Path, settings: list[tuple[str, str]], *, compiler: str 
     return True
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--compiler", help="cross-compiler path to identify in the stamp")
     parser.add_argument("--set", action="append", default=[], type=parse_setting, dest="settings")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         write_stamp(args.output, args.settings, compiler=args.compiler)
     except (OSError, RuntimeError) as exc:

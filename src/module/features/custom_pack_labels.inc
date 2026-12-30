@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included by custom_rpf.inc inside the
+// Source fragment of custom_packs.cpp, textually included by custom_rpf.inc inside the
 // CUSTOM_PACKS branch of the runtime pack lane: the engine lane or the engine-less shell.
 //
 // Pack text labels merged into TheText.
@@ -41,7 +41,7 @@ static uintptr_t pack_thread_allocator() {
   return tcb && pack_readable(tcb - 0x20, 8) ? *(const volatile uintptr_t*)(tcb - 0x20) : 0;
 }
 
-static uint32_t add_pack_labels() {
+uint32_t add_pack_labels() {
   typedef const char* (*TextGetFn)(uint32_t);
   typedef void* (*AllocateFn)(uintptr_t, size_t, size_t, uint32_t);
   typedef void (*FreeFn)(uintptr_t, void*);
@@ -72,7 +72,7 @@ static uint32_t add_pack_labels() {
   int added = 0, existing = 0, refused = 0;
   const char* first_existing = "";  // a game (or earlier pack) key keeps its text
   for (int i = from; i < g_pack.label_count; ++i) {
-    const uint32_t hash = pack_joaat(g_pack.label_keys[i]);
+    const uint32_t hash = gtav_joaat(g_pack.label_keys[i]);
     if (((TextGetFn)kTextGet)(hash)) {  // takes the text lock itself
       if (!existing++) first_existing = g_pack.label_keys[i];
       continue;
@@ -109,8 +109,10 @@ static uint32_t add_pack_labels() {
       continue;
     }
     const char* check = ((TextGetFn)kTextGet)(hash);
-    if (check == text) ++added;
-    else ++refused;
+    if (check == text)
+      ++added;
+    else
+      ++refused;
   }
   char message[GTAV_FEATURE_MESSAGE_LEN];
   snprintf(message, sizeof(message), "pack labels added=%d existing=%d refused=%d", added, existing,
@@ -149,7 +151,7 @@ static uint32_t pack_text_insertion(uint32_t hash) {
   return lo;
 }
 
-static uint32_t add_pack_labels() {
+uint32_t add_pack_labels() {
   typedef const char* (*TextGetFn)(uintptr_t, uint32_t);
   typedef void* (*AllocateFn)(size_t, size_t, uint32_t);
   typedef void (*FreeFn)(void*);
@@ -179,7 +181,7 @@ static uint32_t add_pack_labels() {
   int added = 0, existing = 0, refused = 0;
   const char* first_existing = "";
   for (int i = from; i < g_pack.label_count; ++i) {
-    const uint32_t hash = pack_joaat(g_pack.label_keys[i]);
+    const uint32_t hash = gtav_joaat(g_pack.label_keys[i]);
     if (((TextGetFn)kTextGet)(kTheText, hash)) {
       if (!existing++) first_existing = g_pack.label_keys[i];
       continue;
@@ -203,8 +205,8 @@ static uint32_t add_pack_labels() {
           count = capacity;
         } else {
           const uint32_t new_capacity = capacity + 16u;
-          uintptr_t grown = (uintptr_t)((AllocateFn)GTAV_LANE_kGameAllocate)(new_capacity * 16u,
-                                                                            0x10u, 0);
+          uintptr_t grown =
+              (uintptr_t)((AllocateFn)GTAV_LANE_kGameAllocate)(new_capacity * 16u, 0x10u, 0);
           if (grown) {
             if (count) memcpy((void*)grown, (const void*)entries, count * 16u);
             old_entries = entries;
@@ -260,7 +262,7 @@ extern "C" int gtav_features_pack_vehicle_name(uint32_t model_hash, char* out, i
   if (!out || size < 1 || !__atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE)) return 0;
   for (int i = 0; i < g_pack.spawn_count; ++i) {
     if (g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_VEHICLE ||
-        pack_joaat(g_pack.spawns[i].model) != model_hash)
+        gtav_joaat(g_pack.spawns[i].model) != model_hash)
       continue;
     return gtav_custom_pack_vehicle_name(&g_pack, i, out, (size_t)size) >= 0;
   }

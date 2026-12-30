@@ -59,12 +59,24 @@ import json
 import math
 import re
 import struct
+import sys
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from gtavmenu_tools.hashes import joaat
-from gtavmenu_tools.meta_resource import RESOURCE_BASE, Meta, joaat_cs, stored_deflate
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.asset_formats import (  # noqa: E402, F401 (PAGE_FIELDS: convert_pc_bounds)
+    PAGE_FIELDS,
+    align_up,
+    next_pow2,
+    page_flags,
+    page_sizes,
+)
+from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.meta_resource import RESOURCE_BASE, Meta, joaat_cs, stored_deflate  # noqa: E402
 
 VERSION = 2
 SYS_FLAGS, GFX_FLAGS = 0x00020000, 0x20000000  # retail entry flags: version 2, one 8 KiB page
@@ -76,7 +88,6 @@ ENTITIES_PER_BLOCK = 128  # 128 * 0x80 = 16 KiB CEntityDef blocks
 BLOCK_PAGE, MIN_PAGE = 0x4000, 0x2000
 POINTER_BLOCK = 7  # block type of pointer arrays
 ORPHAN_HD = 5  # rage__eLodType LODTYPES_DEPTH_ORPHANHD
-PAGE_FIELDS = ((4, 1), (5, 2), (7, 4), (11, 6), (17, 7), (24, 1), (25, 1), (26, 1), (27, 1))  # RSC7 page counts
 INFO_HEADER, INFO_RECORD = 16, 8  # ResourcePagesInfo: u8 system count @+8, u8 graphics count @+9, 8 B/page
 
 
@@ -217,36 +228,16 @@ def entities_of(spec: dict) -> list[Entity]:
     return out
 
 
-def page_sizes(flags: int) -> list[int]:
-    """Largest-first system page sizes of the low 28 RSC7 flag bits."""
-    return [
-        (512 << (flags & 15)) << (8 - rank)
-        for rank, (shift, width) in enumerate(PAGE_FIELDS)
-        for _ in range((flags >> shift) & ((1 << width) - 1))
-    ]
-
-
 def flags_for_pages(sizes: list[int]) -> int:
     """Low 28 flag bits for a largest-first page list, preferring the retail 512-byte base."""
-    for nibble in range(16):
-        base, flags = 512 << nibble, nibble
-        for rank, (shift, width) in enumerate(PAGE_FIELDS):
-            count = sizes.count(base << (8 - rank))
-            if count >= 1 << width:
-                break
-            flags |= count << shift
-        else:
-            if page_sizes(flags) == sizes:
-                return flags
-    raise MapError(f"no RSC7 flags express pages {sizes}")
-
-
-def _pow2(value: int) -> int:
-    return 1 << max(0, (value - 1).bit_length())
+    flags = page_flags(sizes)
+    if flags is None:
+        raise MapError(f"no RSC7 flags express pages {sizes}")
+    return flags
 
 
 def _align(value: int) -> int:
-    return (value + 15) & ~15
+    return align_up(value, 16)
 
 
 def pack_pages(objects: list[tuple[str, int]], page: int) -> tuple[dict[str, int], list[int]]:
@@ -272,7 +263,7 @@ def pack_pages(objects: list[tuple[str, int]], page: int) -> tuple[dict[str, int
         placed.append((name, index, at))
     sizes = [page] * len(cursors)
     small = 0 if len(cursors) == 1 else min(range(1, len(cursors)), key=lambda i: (cursors[i], -i))
-    sizes[small] = min(page, max(MIN_PAGE, _pow2(cursors[small])))
+    sizes[small] = min(page, max(MIN_PAGE, next_pow2(cursors[small])))
     order = [i for i in range(len(cursors)) if i != small] + [small]  # the root page (0) stays first
     starts, at = {}, 0
     for i in order:
@@ -367,7 +358,7 @@ def _build_paged(spec: dict, entities: list[Entity], payload: bytearray, meta: M
     n_blocks = len(chunks) + 2  # CMapData, CEntityDef chunks, pointer array
     objects = [("prefix", len(prefix)), ("table", 16 * n_blocks), ("info", 0), ("pointers", 8 * len(entities))]
     objects += [(f"entities{j}", len(chunk) * ENTITY_SIZE) for j, chunk in enumerate(chunks)]
-    page = max(BLOCK_PAGE, _pow2(max(size for _, size in objects)))
+    page = max(BLOCK_PAGE, next_pow2(max(size for _, size in objects)))
     count = 1
     for _ in range(8):  # the page-info block grows with the page count it describes
         objects[2] = ("info", INFO_HEADER + INFO_RECORD * count)

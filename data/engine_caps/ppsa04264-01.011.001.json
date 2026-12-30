@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "target": "ppsa04264-01.011.001",
+  "tables": {
+    "weapon components": {
+      "retail": 465,
+      "cap": 470,
+      "measured": true,
+      "evidence": "01.011.001 hardware run quality-20261101 klog `pack data 14 components names=4 items=4 infos=465/470`"
+    },
+    "weapon info files": {
+      "retail": 154,
+      "cap": 160,
+      "measured": false,
+      "evidence": "not measured on 01.011.001: 01.010.002's `154/160` assumed"
+    },
+    "weapon models": {
+      "retail": 547,
+      "cap": 610,
+      "measured": true,
+      "evidence": "01.011.001 hardware run quality-20261101 klog `pack data 13 sync type=72 models 547->552/610`"
+    },
+    "vehicle models": {
+      "retail": 637,
+      "cap": 640,
+      "measured": true,
+      "evidence": "01.011.001 hardware run quality-20261101 klog `pack data models type=73 names=1 entries=1 store=637/640`; gameconfig cfg+0x31c = 640 (crashrepro-20261101 config_pools.json)"
+    },
+    "ped models": {
+      "retail": 435,
+      "cap": 440,
+      "measured": true,
+      "evidence": "01.011.001 hardware run crashrepro-20261101 factory_census.txt `Ped ... block 0xf000: 435/440 used`; gameconfig cfg+0x318 = 440"
+    }
+  },
+  "stores": {
+    "frag": {
+      "free": 284,
+      "size": 42000,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "drawable": {
+      "free": 15499,
+      "size": 81000,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "txd": {
+      "free": 1532,
+      "size": 80200,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "typ": {
+      "free": 288,
+      "size": 1700,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "mapdata": {
+      "free": 5427,
+      "size": 10020,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "bounds": {
+      "free": 5168,
+      "size": 14700,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "metadata": {
+      "free": 1,
+      "size": 3200,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "dwd": {
+      "free": 1078,
+      "size": 20500,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    },
+    "ptfx": {
+      "free": 32,
+      "size": 400,
+      "evidence": "01.011.001 hardware run quality-20261101 census_pid220_preinject.json (fresh Story Mode, pid 220)"
+    }
+  }
+}

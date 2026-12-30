@@ -48,8 +48,12 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
 
+from gtavmenu_tools.engine_caps import pack_targets  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.host_paths import build_dir  # noqa: E402
-from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
+from gtavmenu_tools.target_profile import target_platform  # noqa: E402
+from gtavmenu_tools.vehicle_repair_inputs import FixtureError, RepairError, copy_fixture, validate_fixture  # noqa: E402
 
 STEPS = (  # name, tool, walks the converter (takes --templates)
     ("select-model", "repair_pc_select_model.py", False),
@@ -80,7 +84,7 @@ def report_members(report: Path) -> tuple[list[str], str]:
     fragments = [row["member"] for row in rows if row["kind"] == "fragment"]
     textures = [row["member"] for row in rows if row["kind"] == "textureDictionary"]
     if not fragments or len(textures) != 1:
-        raise SystemExit(f"{report}: expected fragment members and one texture dictionary")
+        raise RepairError(f"{report}: expected fragment members and one texture dictionary")
     return fragments, textures[0]
 
 
@@ -103,7 +107,7 @@ def run(command: list[str], label: str) -> subprocess.CompletedProcess:
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
     if result.returncode:
         sys.stdout.write(result.stdout)
-        raise SystemExit(f"auto: {label} failed: {(result.stderr or result.stdout).strip().splitlines()[-1:]}")
+        raise RepairError(f"auto: {label} failed: {(result.stderr or result.stdout).strip().splitlines()[-1:]}")
     return result
 
 
@@ -177,10 +181,10 @@ def ps4_auto(args) -> int:
     try:
         ps4_embedded_name_preflight(fixture, manifest)
     except AssetError as error:
-        raise SystemExit(f"auto PS4: {error}") from None
+        raise RepairError(f"auto PS4: {error}") from None
     steps = args.output.with_name(args.output.name + "-steps")
     if steps.exists() or steps.is_symlink():
-        raise SystemExit(f"refusing to overwrite {steps}")
+        raise RepairError(f"refusing to overwrite {steps}")
     steps.mkdir(parents=True)
     applied = []
 
@@ -194,7 +198,7 @@ def ps4_auto(args) -> int:
             if nothing in message and not output.exists():
                 print(f"auto PS4: {name}: nothing found")
                 return
-            raise SystemExit(f"auto PS4: {name} refused: {message}")
+            raise RepairError(f"auto PS4: {name} refused: {message}")
         print(f"auto PS4: {name}: applied")
         applied.append(name)
         fixture = output
@@ -218,7 +222,7 @@ def ps4_auto(args) -> int:
                 try:
                     materials = ps4_name_materials(payload, header)
                 except AssetError as error:
-                    raise SystemExit(f"auto PS4: texture-names refused for {row['member']}: {error}") from None
+                    raise RepairError(f"auto PS4: texture-names refused for {row['member']}: {error}") from None
                 resources.append(
                     materials | {"member": row["member"], "sourceSha256": hashlib.sha256(blob).hexdigest()}
                 )
@@ -235,16 +239,17 @@ def ps4_auto(args) -> int:
         )
     manifest = copy_fixture(fixture, args.output)
     manifest["autoRepairs"] = {"tool": "tools/repair_pc_auto.py", "target": args.target, "applied": applied}
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "applied": applied}))
     return 0
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--material-report", type=Path)
-    parser.add_argument("--target", choices=("ppsa04264-01.010.002", "cusa00411-01.57"), default="ppsa04264-01.010.002")
+    parser.add_argument("--target", choices=pack_targets(), default="ppsa04264-01.010.002")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--templates", type=Path, help="retail templates root (passed to the converter walks)")
     parser.add_argument("--reports-dir", type=Path, help="material reports (default: <output>-steps)")
@@ -252,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.output.exists() or args.output.is_symlink():
         raise SystemExit(f"refusing to overwrite {args.output}")
-    if args.target == "cusa00411-01.57":
+    if target_platform(args.target) == "ps4":
         if args.skip:
             parser.error("--skip is not supported by PS4 source preparation")
         return ps4_auto(args)
@@ -308,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
         "rounds": max((row["round"] for row in applied), default=0) + 1,
         "checked": [name for name, *_ in STEPS if name not in args.skip],
     }
-    manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(manifest_path, manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "applied": manifest["autoRepairs"]["applied"]}))
     return 0
 

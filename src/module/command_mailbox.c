@@ -52,8 +52,6 @@ const char* gtav_command_mailbox_command_name(uint32_t command) {
       return "left";
     case GTAV_MENU_COMMAND_RIGHT:
       return "right";
-    case GTAV_MENU_COMMAND_LOAD_MODULE:
-      return "load_module";
     case GTAV_MENU_COMMAND_SET_TOAST_TICKS:
       return "toast_ticks";
     case GTAV_MENU_COMMAND_PAGE_PREV:

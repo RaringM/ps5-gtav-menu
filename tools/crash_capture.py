@@ -32,7 +32,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
+from gtavmenu_tools import curl as curl_transfer  # noqa: E402
 from gtavmenu_tools.host_paths import build_dir  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.proc_records import (  # noqa: E402
     any_alive,
     process_start,
@@ -52,7 +54,7 @@ Curl = Callable[[Sequence[str]], bytes]
 
 
 def curl(args: Sequence[str]) -> bytes:
-    return subprocess.run(["curl", "-s", "--max-time", "120", *args], check=True, capture_output=True).stdout
+    return curl_transfer.run(args, options=("-s", "--max-time", "120")).stdout
 
 
 def normalize_klog(path: Path) -> None:
@@ -223,7 +225,7 @@ def crash_pull(host: str, ftp_port: str, *, out: Path | None = None, remote: str
         pulled[rel] = size
         copied += 1
     out.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps(pulled, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    write_json(state_path, pulled, indent=1, sort_keys=True)
     print(f"[crash] {copied} new crash dump file(s) -> {folder}")
     return 0 if copied == len(new) else 1
 
@@ -240,7 +242,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     pull = sub.add_parser("crash-pull")
     pull.add_argument("--host", default=os.environ.get("PS5_HOST", ""))
     pull.add_argument("--ftp-port", default=os.environ.get("PS5_FTP_PORT") or "2121")
-    pull.add_argument("--out", type=Path)
+    pull.add_argument("--out", "--output", type=Path)
     pull.add_argument("--remote", default=DUMP_ROOT)
     args = parser.parse_args(argv)
     if args.command in ("klog-start", "crash-pull") and not args.host.strip():

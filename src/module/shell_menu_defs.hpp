@@ -9,10 +9,11 @@
 // Menu-definition data for the shell: the ShellItem/ShellMenu types, the menu/row
 // enums, and the static const k*Items[] layout tables (one array per menu screen).
 // This is "what the menu looks like", split out from native_bridge.cpp's "how it
-// behaves" logic. It is a private fragment textually included inside that file's
-// anonymous namespace -- it relies on the includes already pulled in there
-// (<stdint.h> and gtavmenu/native_bridge.h for the GTAV_NATIVE_SHELL_ACTION_* ids)
-// and is not meant to be included anywhere else.
+// behaves" logic. It is a private fragment that native_bridge_internal.hpp includes
+// inside namespace gtavmenu::bridge -- it relies on the includes already pulled in
+// there (<stdint.h> and gtavmenu/native_bridge.h for the GTAV_NATIVE_SHELL_ACTION_*
+// ids). Every bridge unit gets the types; only native_bridge.cpp, which defines
+// GTAV_SHELL_MENU_TABLES, gets the tables. It is not meant to be included anywhere else.
 
 struct ShellItem {
   // label is inline (no relocation; the etaHEN fake-self PRX loader may not apply
@@ -157,12 +158,16 @@ enum ShellRowType {
   SHELL_ROW_LIST = 5,
 };
 
-static const uint32_t kShellMaxMenuDepth = 4;
-static const uint32_t kShellVisibleRows = 10;
+inline constexpr uint32_t kShellMaxMenuDepth = 4;
+inline constexpr uint32_t kShellVisibleRows = 10;
+
+// The menu tables: native_bridge.cpp, the one unit that defines GTAV_SHELL_MENU_TABLES, builds the
+// menus from them.
+#if defined(GTAV_SHELL_MENU_TABLES)
 
 // Root: the hubs (Quick pins, Find index), the four gameplay areas,
 // the spawners, then Settings and Custom Packs. Every page sits within kShellMaxMenuDepth pushes
-// (Settings > Menu > Theme Editor > More Colours is the deepest, tests/test_menu_tree.py).
+// (Settings > Menu > Theme Editor > More Colours is the deepest, tests/runtime/test_menu_tree.py).
 static const ShellItem kMainItems[] = {
     {"Quick", SHELL_ROW_SUBMENU, SHELL_MENU_QUICK, GTAV_NATIVE_SHELL_ACTION_NONE, nullptr, 0},
     {"Find", SHELL_ROW_SUBMENU, SHELL_MENU_FIND, GTAV_NATIVE_SHELL_ACTION_NONE, nullptr, 0},
@@ -794,10 +799,11 @@ static const ShellItem kWorldItems[] = {
     {"Minigames", SHELL_ROW_SUBMENU, SHELL_MENU_MINIGAMES, GTAV_NATIVE_SHELL_ACTION_NONE, nullptr,
      0},
 #if GTAV_MENU_ENABLE_PROLOGUE_SKIP
-    // Experimental: write the prologue1 mission-complete script global, terminate the running
-    // prologue1, and warp to Los Santos. Game-thread gated, so the row stays locked ("needs
-    // main-thread hook") until the frame hook is live. Only compiled in the
-    // GTAV_MENU_ENABLE_PROLOGUE_SKIP build; the prologue global index is candidate-only.
+    // Experimental. This flag adds only the menu row. The SKIP_PROLOGUE action is always built
+    // (features/session.inc) and a mailbox ACTIVATE_ACTION reaches it, so on a target whose
+    // script-globals header sets GTAV_PROLOGUE_GLOBAL_INDEX (01.005.000) it works without the
+    // row: it is a feature, not a dead gate. The row stays locked ("needs main-thread hook")
+    // until the frame hook is live.
     {"Skip Prologue (Experimental)", SHELL_ROW_ACTION, SHELL_MENU_NONE,
      GTAV_NATIVE_SHELL_ACTION_SKIP_PROLOGUE, "needs main-thread hook", 0},
 #endif
@@ -1115,3 +1121,4 @@ static const ShellItem kRuntimeItems[] = {
     {"Reload Profile", SHELL_ROW_ACTION, SHELL_MENU_NONE, GTAV_NATIVE_SHELL_ACTION_LOAD_PROFILE,
      nullptr, 0},
 };
+#endif  // GTAV_SHELL_MENU_TABLES

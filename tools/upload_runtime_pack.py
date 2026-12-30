@@ -42,8 +42,14 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from gtavmenu_tools import carcols_ids, engine_caps, ps4_resource_checks, runtime_pack
-from gtavmenu_tools.custom_pack_schema import CONSOLE_ROOT
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import carcols_ids, engine_caps, ps4_resource_checks, runtime_pack  # noqa: E402
+from gtavmenu_tools import curl as curl_transfer  # noqa: E402
+from gtavmenu_tools.custom_pack_schema import CONSOLE_ROOT  # noqa: E402
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
 
 PACK_ROOT = f"{CONSOLE_ROOT}/packs"
 ACTIVE = f"{PACK_ROOT}/active"
@@ -56,9 +62,13 @@ DEFAULT_FTP_PORT = 2121
 Curl = Callable[..., bytes]
 
 
+class UploadError(ToolError):
+    """A pack or pack list this tool refuses to upload or write; main() prints the message and exits 1."""
+
+
 def curl(*args: str) -> bytes:
     """One quiet, failing curl transfer; returns stdout."""
-    return subprocess.run(["curl", "-s", "--fail", *args], check=True, capture_output=True, timeout=300).stdout
+    return curl_transfer.run(args, timeout=300).stdout
 
 
 def load_pack(pack_dir: Path) -> tuple[runtime_pack.RuntimePack, dict[str, bytes]]:
@@ -70,7 +80,7 @@ def load_pack(pack_dir: Path) -> tuple[runtime_pack.RuntimePack, dict[str, bytes
     for name, size, sha in runtime_pack.files(pack):
         blob = (resources / name).read_bytes()
         if len(blob) != size or hashlib.sha256(blob).hexdigest() != sha:
-            raise SystemExit(f"local {name} does not match pack.cfg")
+            raise UploadError(f"local {name} does not match pack.cfg")
         files[name] = blob
     files["pack.cfg"] = descriptor.encode("ascii")  # last: the pack is listed once its files are in place
     return pack, files
@@ -81,7 +91,7 @@ def active_ids(current: Sequence[str], pack_id: str, *, add: bool) -> list[str]:
     ids = list(dict.fromkeys(i for i in current if i != pack_id)) if add else []
     ids.append(pack_id)
     if len(ids) > runtime_pack.ACTIVE_MAX:
-        raise SystemExit(f"active would list {len(ids)} packs (max {runtime_pack.ACTIVE_MAX})")
+        raise UploadError(f"active would list {len(ids)} packs (max {runtime_pack.ACTIVE_MAX})")
     return ids
 
 
@@ -195,7 +205,7 @@ def installed_ids(current: Sequence[str], pack_id: str) -> list[str]:
     """New packs/installed rows: `current` plus this pack, sorted, without repeats."""
     ids = sorted({*current, pack_id})
     if len(ids) > INSTALLED_MAX:
-        raise SystemExit(f"installed would list {len(ids)} packs (the menu shows at most {INSTALLED_MAX})")
+        raise UploadError(f"installed would list {len(ids)} packs (the menu shows at most {INSTALLED_MAX})")
     return ids
 
 
@@ -223,7 +233,13 @@ def _read_ids(run: Curl, base: str, remote: str) -> list[str] | None:
 
 
 def check_active_merge(
-    run: Curl, base: str, pack: runtime_pack.RuntimePack, pack_dir: Path, target: str | None = None
+    run: Curl,
+    base: str,
+    pack: runtime_pack.RuntimePack,
+    pack_dir: Path,
+    target: str | None = None,
+    *,
+    capacity_mode: str | None = None,
 ) -> list[str]:
     """Why `pack` would not load together with the packs active on the console (empty when it would)."""
     others: list[runtime_pack.RuntimePack] = []
@@ -240,7 +256,7 @@ def check_active_merge(
         problems
         + runtime_pack.merge_conflicts([*others, pack])
         + carcols_merge(run, base, others, pack, pack_dir)
-        + engine_merge(run, base, others, pack, pack_dir, target)
+        + engine_merge(run, base, others, pack, pack_dir, target, capacity_mode=capacity_mode)
     )
 
 
@@ -251,6 +267,8 @@ def engine_merge(
     pack: runtime_pack.RuntimePack,
     pack_dir: Path,
     target: str | None = None,
+    *,
+    capacity_mode: str | None = None,
 ) -> list[str]:
     """Fixed engine tables the active packs plus `pack` would overfill on `target` (gtavmenu_tools.
     engine_caps; None: the strictest baseline), reading back the active packs' model and components
@@ -281,7 +299,11 @@ def engine_merge(
     ]
     usage, errors = engine_caps.pack_usage(pack.pack_id, local)
     usages.append((pack.pack_id, usage))
-    return problems + errors + [f"engine table: {p}" for p in engine_caps.problems(usages, target)]
+    return (
+        problems
+        + errors
+        + [f"engine table: {p}" for p in engine_caps.problems(usages, target, capacity_mode=capacity_mode)]
+    )
 
 
 def carcols_merge(
@@ -312,9 +334,22 @@ def carcols_merge(
     return problems + errors + [f"carcols: {p}" for p in carcols_ids.problems([*rows, *own_rows])]
 
 
+def ps4_kit_problems(pack_dir: Path, pack: runtime_pack.RuntimePack, target: str | None) -> list[str]:
+    """For a PS4 target: carcols rows adding mod kits, which the PS4 plugin refuses (carcols_ids)."""
+    if engine_caps.canonical_target(target) not in carcols_ids.PS4_TARGETS:
+        return []
+    rows = []
+    for row in pack.data:
+        if row.type == carcols_ids.CARCOLS:
+            with contextlib.suppress(OSError):
+                rows.append((pack.pack_id, row.file, (pack_dir / "resources" / row.file).read_bytes()))
+    return [f"carcols: {p}" for p in carcols_ids.ps4_kit_problems(rows)]
+
+
 def validate_upload(run: Curl, base: str, args: argparse.Namespace) -> None:
     """Refuse an invalid pack (descriptor, files, PS4 resources, stock vehicle names), or with
     --activate-add one that cannot join the console's active set."""
+    mode = getattr(args, "capacity_mode", None)
     pack, errors, warnings = runtime_pack.check_directory(args.pack)
     if pack is not None and not errors:
         # Broken PS4 fragments or textures pass every descriptor check and still draw wrong.
@@ -322,17 +357,19 @@ def validate_upload(run: Curl, base: str, args: argparse.Namespace) -> None:
         warnings += resource_warnings
         if args.activate_add:
             errors = [
-                f"with the active packs: {p}" for p in check_active_merge(run, base, pack, args.pack, args.target)
+                f"with the active packs: {p}"
+                for p in check_active_merge(run, base, pack, args.pack, args.target, capacity_mode=mode)
             ]
         else:
-            errors = engine_merge(run, base, [], pack, args.pack, args.target)  # a pack that cannot load even alone
+            errors = engine_merge(run, base, [], pack, args.pack, args.target, capacity_mode=mode)
         errors = resource_errors + runtime_pack.stock_name_problems(args.pack / "resources", pack) + errors
+        errors += ps4_kit_problems(args.pack, pack, args.target)
     for warning in warnings:
         print(f"warning: {args.pack}: {warning}", file=sys.stderr)
     if errors:
         for error in errors:
             print(f"error: {args.pack}: {error}", file=sys.stderr)
-        raise SystemExit(f"{args.pack}: not uploaded, the pack is invalid (--no-validate uploads anyway)")
+        raise UploadError(f"{args.pack}: not uploaded, the pack is invalid (--no-validate uploads anyway)")
 
 
 def _remove_id(run: Curl, base: str, remote: str, pack_id: str) -> bool:
@@ -479,11 +516,21 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         metavar="STEM",
         help="game version whose engine baseline the checks use (default: $GTAV_TARGET, else the strictest known)",
     )
+    parser.add_argument(
+        "--capacity-mode",
+        choices=engine_caps.CAPACITY_MODES,
+        help="offline budget assumption; unknown uses stock fallback. Requires --target; runtime still checks live headroom",
+    )
     args = parser.parse_args(argv)
     try:
-        args.target = engine_caps.canonical_target(args.target)
+        canonical = engine_caps.canonical_target(args.target)
+        args.capacity_note = engine_caps.capacity_note(args.target, args.capacity_mode)
+        if args.capacity_mode is None:
+            args.target = canonical
     except ValueError as exc:
         parser.error(str(exc))
+    if args.capacity_mode is not None and (args.list or args.uninstall is not None or args.no_validate):
+        parser.error("--capacity-mode requires a validated pack upload/activation")
     if args.list:
         others = (args.uninstall, args.activate, args.activate_add, args.activate_only, args.no_validate, args.purge)
         if args.pack is not None or any(o not in (None, False) for o in others):
@@ -502,8 +549,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return args
 
 
+@exit_on_tool_error
 def main(argv: Sequence[str] | None = None, run: Curl = curl) -> int:
     args = parse_args(argv)
+    if args.capacity_note:
+        print(f"note: {args.capacity_note}")
     base = f"ftp://{args.host}:{args.port}"
     if args.list:
         print("\n".join(list_packs(run, base)))

@@ -68,7 +68,7 @@ void gtav_features_preload_highlighted_vehicle(uint32_t model);
 /* One-shot non-blocking pre-warm of a model at spawn/skin QUEUE time (0 = no-op), so an
  * instant select starts streaming immediately instead of at the first game-thread hook
  * fire. Shares the hover-preload's single warming slot (one REQUEST_MODEL owner / one
- * release); never blocks. No-op unless built with GTAV_MENU_ENABLE_VEHICLE_PRELOAD. */
+ * release); never blocks. Currently a no-op: the hover preload is retired. */
 void gtav_features_prewarm_model_hash(uint32_t model);
 /* Vehicle-spawner image preview (behind GTAV_MENU_ENABLE_VEHICLE_PREVIEW). The worker passes the
  * highlighted vehicle's preview target every tick: the streamed texture `dict`, the `texture` name

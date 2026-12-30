@@ -5,9 +5,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from gtavmenu_tools.etahen import inspect_container
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.etahen import inspect_container  # noqa: E402
 
 
 def inspect_plugin(
@@ -16,12 +21,12 @@ def inspect_plugin(
     return inspect_container(path.read_bytes(), expect_id=expect_id, expect_version=expect_version)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path)
     parser.add_argument("--expect-id")
     parser.add_argument("--expect-version")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         result = inspect_plugin(args.plugin, expect_id=args.expect_id, expect_version=args.expect_version)
     except (OSError, ValueError) as exc:

@@ -29,6 +29,66 @@ static int g_scene_loaded_count = 0;
 static int g_scene_skipped_count = 0;
 static int g_scene_pack_loaded_count = 0;  // created entities whose row names a pack
 
+// Worker publishes a separate immutable snapshot; only the game thread mutates active state.
+static GtavSceneMap g_scene_staged;
+static uint32_t g_scene_staged_token = 0;
+static uint32_t g_scene_next_token = 0;  // worker-owned; never wrap/reuse queued identities
+static uint32_t g_scene_cancel_through = 0;
+static uint32_t g_scene_token = 0;
+static uint32_t g_scene_cursor = 0;
+static uint32_t g_scene_attempts = 0;
+static uint32_t g_scene_requested_model = 0;
+static int g_scene_reserved[3] = {};
+// Bit 0 owns publication; bit 1 closes admission. Closing and claiming are atomic
+// so shutdown cannot acknowledge a parser that will publish after its final check.
+static uint32_t g_scene_publication_gate;
+static void scene_close_admission() {
+  __atomic_fetch_or(&g_scene_publication_gate, 2u, __ATOMIC_ACQ_REL);
+}
+struct ScenePublisher {
+  bool acquired;
+  ScenePublisher() {
+    uint32_t open = 0;
+    acquired = __atomic_compare_exchange_n(&g_scene_publication_gate, &open, 1u, false,
+                                           __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+  }
+  ~ScenePublisher() {
+    if (acquired) __atomic_fetch_sub(&g_scene_publication_gate, 1u, __ATOMIC_RELEASE);
+  }
+};
+
+[[maybe_unused]] static bool scene_model_requested(uint32_t model) {
+  return g_scene_requested_model == model && model != 0;
+}
+
+static void scene_release_model() {
+  const uint32_t model = g_scene_requested_model;
+  g_scene_requested_model = 0;
+  if (model && !spawn_model_requested(model) && g_n.set_model_as_no_longer_needed)
+    invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, (int)model);
+}
+
+// Game-thread only. Created rows stay on the generic ownership rosters.
+static void scene_retire_active() {
+  scene_release_model();
+  spawned_release_reservations(g_scene_reserved[0], g_scene_reserved[1], g_scene_reserved[2]);
+  memset(g_scene_reserved, 0, sizeof(g_scene_reserved));
+  g_scene_token = 0;
+  __atomic_store_n(&g_scene_load_active, 0u, __ATOMIC_RELEASE);
+}
+
+[[maybe_unused]] static int scene_cleanup_pending() {
+  return (__atomic_load_n(&g_scene_publication_gate, __ATOMIC_ACQUIRE) & 1u) ||
+         __atomic_load_n(&g_scene_load_active, __ATOMIC_ACQUIRE) ||
+         __atomic_load_n(&g_scene_staged_token, __ATOMIC_ACQUIRE);
+}
+
+// Shutdown calls this on the game thread after closing worker admission.
+[[maybe_unused]] static void scene_cancel_game_thread() {
+  scene_retire_active();
+  __atomic_store_n(&g_scene_staged_token, 0u, __ATOMIC_RELEASE);
+}
+
 // Append the live, still-alive handles of one roster to the scene table. `model_arr` (parallel to
 // the roster) supplies object model hashes; for vehicles/peds it is null and GET_ENTITY_MODEL is
 // read instead. Worker-safe: coords/rotation/model are plain getters.
@@ -74,10 +134,8 @@ static void scene_map_dir(char* dir, size_t size) {
 
 static uint32_t save_map() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_SAVE_MAP;
-  if (!gtav_custom_game_root_available())
-    return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
-  if (__atomic_load_n(&g_scene_load_active, __ATOMIC_ACQUIRE))
-    return unavailable(action, "cancel the active map load first");
+  if (!gtav_custom_game_root_available()) return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
+  if (scene_cleanup_pending()) return unavailable(action, "cancel the active map load first");
   if (!g_n.get_entity_coords || !g_n.get_entity_rotation || !g_n.get_entity_model) {
     return unavailable(action, "missing entity getter natives");
   }
@@ -88,6 +146,20 @@ static uint32_t save_map() {
   scene_capture_roster(GTAV_SCENE_MAP_OBJECT, g_spawned_object_roster, g_spawned_object_count,
                        g_spawned_object_model);
   if (g_scene_count == 0) return unavailable(action, "no spawned entities to save");
+  // A map file names at most GTAV_SCENE_MAP_PACK_MAX packs, fewer than can be loaded at once
+  // (GTAV_CUSTOM_PACK_ACTIVE_MAX), so a scene with entities from more is refused before any file
+  // is written.
+  const char* scene_packs[GTAV_SCENE_MAX] = {};
+  for (int i = 0; i < g_scene_count; ++i)
+    scene_pack_model(g_scene[i].model, &scene_packs[i], nullptr, nullptr);
+  const int scene_pack_count = gtav_scene_map_pack_count(scene_packs, g_scene_count);
+  if (scene_pack_count > GTAV_SCENE_MAP_PACK_MAX) {
+    char refusal[GTAV_FEATURE_MESSAGE_LEN];
+    snprintf(refusal, sizeof(refusal),
+             "a saved map can name at most %d packs; these entities use %d",
+             GTAV_SCENE_MAP_PACK_MAX, scene_pack_count);
+    return unavailable(action, refusal);
+  }
 
   char dir[96];
   char path[112];
@@ -130,7 +202,9 @@ static uint32_t save_map() {
         ++pack_rows[p];
         ++pack_entities;
       } else {
-        length = -1;  // more packs than a map may name (cannot happen: 8 packs load at most)
+        // The row did not format. (A scene naming more than GTAV_SCENE_MAP_PACK_MAX packs was
+        // refused above, before the file was opened.)
+        length = -1;
       }
     } else {
       length = gtav_scene_map_format_row(row, sizeof(row), e, nullptr, nullptr);
@@ -181,15 +255,9 @@ static SceneEntry scene_world_entry(const SceneEntry* source) {
 static int create_scene_entity(const SceneEntry* source) {
   SceneEntry world = scene_world_entry(source);
   int handle = 0;
-  // A full roster skips the row (counted as skipped) rather than create an entity nothing tracks.
-  const int room = world.kind == GTAV_SCENE_MAP_VEHICLE ? spawned_vehicle_room()
-                   : world.kind == GTAV_SCENE_MAP_PED   ? spawned_ped_room()
-                                                        : spawned_object_room();
-  if (room <= 0) {
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, (int)world.model);
-    return 0;
-  }
+  if (g_scene_reserved[world.kind] <= 0) return 0;
+  spawned_consume_reservation(world.kind);
+  --g_scene_reserved[world.kind];
   if (world.kind == GTAV_SCENE_MAP_VEHICLE && g_n.create_vehicle) {
     handle = invoke_return_ctx<int>(0, g_n.create_vehicle, (int)world.model, world.x, world.y,
                                     world.z, world.rz, 0, 0);
@@ -200,10 +268,14 @@ static int create_scene_entity(const SceneEntry* source) {
     handle = invoke_return_ctx<int>(0, g_n.create_object, (int)world.model, world.x, world.y,
                                     world.z, 0, 1, 1);
   }
-  if (handle <= 0) {
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, (int)world.model);
-    return 0;
+  if (handle <= 0) return 0;
+  if (world.kind == GTAV_SCENE_MAP_VEHICLE)
+    track_spawned_vehicle(handle);
+  else if (world.kind == GTAV_SCENE_MAP_PED)
+    track_spawned_ped(handle);
+  else {
+    track_spawned_object_model(handle, (int)world.model);
+    g_last_spawned_object = handle;
   }
   if ((world.flags & GTAV_SCENE_MAP_GROUND) && world.kind == GTAV_SCENE_MAP_OBJECT &&
       g_n.place_object_on_ground_properly)
@@ -215,21 +287,11 @@ static int create_scene_entity(const SceneEntry* source) {
     invoke_void_ctx(0, g_n.freeze_entity_position, handle, 1);
   if (g_n.set_entity_as_mission_entity)
     invoke_void_ctx(0, g_n.set_entity_as_mission_entity, handle, 1, 1);
-  if (world.kind == GTAV_SCENE_MAP_VEHICLE) {
-    track_spawned_vehicle(handle);
-  } else if (world.kind == GTAV_SCENE_MAP_PED) {
-    track_spawned_ped(handle);
-  } else {
-    track_spawned_object_model(handle, (int)world.model);
-    g_last_spawned_object = handle;
-  }
-  if (g_n.set_model_as_no_longer_needed)
-    invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, (int)world.model);
   return 1;
 }
 
 static uint32_t scene_finish_load() {
-  __atomic_store_n(&g_scene_load_active, 0u, __ATOMIC_RELEASE);
+  scene_retire_active();
   placement_note("pack map loaded ok=%d skipped=%d pack_ok=%d", g_scene_loaded_count,
                  g_scene_skipped_count, g_scene_pack_loaded_count);
   char msg[GTAV_FEATURE_MESSAGE_LEN];
@@ -243,41 +305,76 @@ static uint32_t scene_finish_load() {
 // the load and clears the active claim so another load can be attempted safely.
 static uint32_t load_map_chain_next(uint32_t idx) {
   if (!__atomic_load_n(&g_scene_load_active, __ATOMIC_ACQUIRE)) return GTAV_FEATURE_RESULT_NONE;
+  g_scene_cursor = idx + 1u;
+  g_scene_attempts = 0;
   if ((int)(idx + 1u) >= g_scene_count) return scene_finish_load();
 #if GTAV_MENU_ENABLE_FRAME_HOOK
-  if (gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP_STEP, idx + 1u)) {
+  if (gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP_STEP, g_scene_token)) {
     char msg[GTAV_FEATURE_MESSAGE_LEN];
     snprintf(msg, sizeof(msg), "loading map %d/%d...", (int)idx + 1, g_scene_count);
     return ok(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP, msg);
   }
 #endif
-  __atomic_store_n(&g_scene_load_active, 0u, __ATOMIC_RELEASE);
-  return failed(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP, "map load queue failed");
+  scene_retire_active();
+  return failed(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP, "map load queue failed; partial scene retained");
 }
 
 static uint32_t scene_skip(uint32_t idx, const char* reason) {
   ++g_scene_skipped_count;
   placement_note("pack map entry %u skipped: %s model=0x%08x", idx, reason,
                  (unsigned)g_scene[idx].model);
-  return load_map_chain_next(idx);
+  scene_retire_active();
+  return failed(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP, "map stopped; partial scene retained");
 }
 
 // Game-thread per-entity load step: validate and stream the model, create at the resolved
-// transform, and chain on. Self-requeues this same index while the model streams.
-static uint32_t load_map_step(uint32_t idx) {
+// transform, and chain on. Continuations carry only the immutable operation token.
+static uint32_t load_map_step(uint32_t token) {
+  const uint32_t staged = __atomic_load_n(&g_scene_staged_token, __ATOMIC_ACQUIRE);
+  if (!token || (token != g_scene_token && token != staged)) return GTAV_FEATURE_RESULT_NONE;
+  const uint32_t cancelled = __atomic_load_n(&g_scene_cancel_through, __ATOMIC_ACQUIRE);
+  if (token <= cancelled) {
+    if (token == g_scene_token) scene_retire_active();
+    if (token == staged) __atomic_store_n(&g_scene_staged_token, 0u, __ATOMIC_RELEASE);
+    return GTAV_FEATURE_RESULT_NONE;
+  }
+  if (token == staged) {
+    if (g_scene_token && g_scene_token > cancelled) return GTAV_FEATURE_RESULT_NONE;
+    scene_retire_active();
+    const GtavSceneMap& map = g_scene_staged;
+    if (!spawned_reserve(map.kind_counts[0], map.kind_counts[1], map.kind_counts[2])) {
+      __atomic_store_n(&g_scene_staged_token, 0u, __ATOMIC_RELEASE);
+      return unavailable(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP, "insufficient scene roster capacity");
+    }
+    memcpy(g_scene_reserved, map.kind_counts, sizeof(g_scene_reserved));
+    memcpy(g_scene, map.entries, sizeof(g_scene));
+    memset(g_scene_deadline, 0, sizeof(g_scene_deadline));
+    g_scene_count = map.count;
+    g_scene_mode = map.mode;
+    g_scene_cursor = 0;
+    g_scene_attempts = 0;
+    g_scene_anchor_ready = 0;
+    g_scene_loaded_count = g_scene_skipped_count = g_scene_pack_loaded_count = 0;
+    g_scene_token = token;
+    __atomic_store_n(&g_scene_load_active, 1u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_scene_staged_token, 0u, __ATOMIC_RELEASE);
+  }
+  const uint32_t idx = g_scene_cursor;
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_LOAD_MAP;
-  if (!gtav_custom_game_root_available())
+  if (!gtav_custom_game_root_available()) {
+    scene_retire_active();
     return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
+  }
   if (!__atomic_load_n(&g_scene_load_active, __ATOMIC_ACQUIRE)) return GTAV_FEATURE_RESULT_NONE;
   if ((int)idx >= g_scene_count) return scene_finish_load();
   if (g_scene_mode == GTAV_SCENE_MAP_RELATIVE && !g_scene_anchor_ready) {
     if (!g_n.player_ped_id || !g_n.get_entity_coords || !g_n.get_entity_heading) {
-      __atomic_store_n(&g_scene_load_active, 0u, __ATOMIC_RELEASE);
+      scene_retire_active();
       return unavailable(action, "missing relative-map anchor natives");
     }
     int ped = native_player_ped_id();
     if (ped <= 0) {
-      __atomic_store_n(&g_scene_load_active, 0u, __ATOMIC_RELEASE);
+      scene_retire_active();
       return failed(action, "no valid player ped");
     }
     g_scene_anchor = invoke_vector(g_n.get_entity_coords, ped, 1);
@@ -285,8 +382,8 @@ static uint32_t load_map_step(uint32_t idx) {
     g_scene_anchor_ready = 1;
   }
   SceneEntry* e = &g_scene[idx];
-  if (!g_n.request_model || !g_n.has_model_loaded) {
-    __atomic_store_n(&g_scene_load_active, 0u, __ATOMIC_RELEASE);
+  if (!g_n.request_model || !g_n.has_model_loaded || !g_n.set_model_as_no_longer_needed) {
+    scene_retire_active();
     return unavailable(action, "missing model streaming natives");
   }
   if (g_n.is_model_valid && !invoke_return_ctx<int>(0, g_n.is_model_valid, e->model))
@@ -295,34 +392,34 @@ static uint32_t load_map_step(uint32_t idx) {
     return scene_skip(idx, "model absent from cdimage");
   if (g_scene_deadline[idx] == 0)
     g_scene_deadline[idx] = time(NULL) + GTAV_MODEL_STREAM_WAIT_SECONDS;
+  g_scene_requested_model = e->model;
   invoke_void_ctx(0, g_n.request_model, (int)e->model);
   if (!invoke_return_ctx<int>(0, g_n.has_model_loaded, (int)e->model)) {
 #if GTAV_MENU_ENABLE_FRAME_HOOK
-    if (time(NULL) < g_scene_deadline[idx] &&
-        gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP_STEP, idx)) {
+    if (++g_scene_attempts < GTAV_MODEL_STREAM_MAX_ATTEMPTS && time(NULL) < g_scene_deadline[idx] &&
+        gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP_STEP, token)) {
       return ok(action, "loading map model...");
     }
 #endif
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, (int)e->model);
+    scene_release_model();
     return scene_skip(idx, "model stream timed out");
   }
-  if (create_scene_entity(e)) {
+  const int created = create_scene_entity(e);
+  scene_release_model();
+  if (created) {
     ++g_scene_loaded_count;
     if (e->pack) ++g_scene_pack_loaded_count;
   } else {
-    ++g_scene_skipped_count;
-    placement_note("pack map entry %u skipped: create failed model=0x%08x", idx,
-                   (unsigned)e->model);
+    return scene_skip(idx, "create failed");
   }
   return load_map_chain_next(idx);
 }
 
 static uint32_t cancel_map_load() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_CANCEL_MAP_LOAD;
-  if (!__atomic_exchange_n(&g_scene_load_active, 0u, __ATOMIC_ACQ_REL))
-    return unavailable(action, "no active map load");
-  return ok(action, "map load cancelled");
+  if (!scene_cleanup_pending()) return unavailable(action, "no active map load");
+  __atomic_store_n(&g_scene_cancel_through, g_scene_next_token, __ATOMIC_RELEASE);
+  return ok(action, "map cancellation requested; partial scene retained");
 }
 
 // The map file Load Map reads: the in-game save, which is also where `menu-ctl.sh map-upload`
@@ -349,10 +446,15 @@ static FILE* scene_open_map(char* path, size_t size) {
 // Malformed files never partially replace g_scene; a missing pack refuses before anything spawns.
 static uint32_t load_map() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_LOAD_MAP;
-  if (!gtav_custom_game_root_available())
-    return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
-  if (__atomic_load_n(&g_scene_load_active, __ATOMIC_ACQUIRE))
+  ScenePublisher publisher;
+  if (!publisher.acquired) return unavailable(action, "scene admission closed or busy");
+  if (!gtav_custom_game_root_available()) return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
+  if (__atomic_load_n(&g_scene_staged_token, __ATOMIC_ACQUIRE))
+    return unavailable(action, "map publication pending");
+  if (__atomic_load_n(&g_scene_load_active, __ATOMIC_ACQUIRE) &&
+      __atomic_load_n(&g_scene_cancel_through, __ATOMIC_ACQUIRE) < g_scene_next_token)
     return unavailable(action, "map load already active");
+  if (g_scene_next_token == UINT32_MAX) return unavailable(action, "scene token space exhausted");
   char path[112];
   FILE* fp = scene_open_map(path, sizeof(path));
   if (!fp) return unavailable(action, "no saved/custom map");
@@ -401,7 +503,7 @@ static uint32_t load_map() {
       (kind_counts[GTAV_SCENE_MAP_OBJECT] && !g_n.create_object))
     return unavailable(action, "missing map entity creation native");
   if (!g_n.request_model || !g_n.has_model_loaded || !g_n.is_model_valid ||
-      !g_n.is_model_in_cdimage)
+      !g_n.is_model_in_cdimage || !g_n.set_model_as_no_longer_needed)
     return unavailable(action, "missing map validation/streaming native");
   if (!g_n.set_entity_rotation || !g_n.set_entity_as_mission_entity)
     return unavailable(action, "missing map transform/ownership native");
@@ -415,25 +517,19 @@ static uint32_t load_map() {
   }
 #if GTAV_MENU_ENABLE_FRAME_HOOK
   if (!gtav_frame_hook_is_active()) return unavailable(action, "needs main-thread hook");
-  for (int i = 0; i < parsed_count; ++i) {
-    g_scene[i] = parsed.entries[i];
-    g_scene_deadline[i] = 0;
-  }
-  g_scene_count = parsed_count;
-  g_scene_mode = parsed.mode;
-  g_scene_anchor_ready = 0;
-  g_scene_loaded_count = 0;
-  g_scene_skipped_count = 0;
-  g_scene_pack_loaded_count = 0;
-  __atomic_store_n(&g_scene_load_active, 1u, __ATOMIC_RELEASE);
-  if (!gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP_STEP, 0)) {
-    __atomic_store_n(&g_scene_load_active, 0u, __ATOMIC_RELEASE);
+  if (__atomic_load_n(&g_scene_publication_gate, __ATOMIC_ACQUIRE) & 2u)
+    return unavailable(action, "runtime stopping");
+  g_scene_staged = parsed;
+  const uint32_t token = ++g_scene_next_token;
+  __atomic_store_n(&g_scene_staged_token, token, __ATOMIC_RELEASE);
+  if (!gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_LOAD_MAP_STEP, token)) {
+    __atomic_store_n(&g_scene_staged_token, 0u, __ATOMIC_RELEASE);
     return failed(action, "main-thread job queue full");
   }
   placement_note("pack map load entities=%d pack_entities=%d packs=%d version=%d file=%s",
                  parsed_count, pack_entities, parsed.pack_count, parsed.version, path);
   char msg[GTAV_FEATURE_MESSAGE_LEN];
-  snprintf(msg, sizeof(msg), "loading %d %s entities...", g_scene_count,
+  snprintf(msg, sizeof(msg), "loading %d %s entities...", parsed_count,
            parsed.mode == GTAV_SCENE_MAP_RELATIVE ? "relative" : "absolute");
   return ok(action, msg);
 #else

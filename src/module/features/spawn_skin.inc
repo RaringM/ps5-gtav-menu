@@ -43,8 +43,8 @@ static uint32_t direct_spawn_result(uint32_t result, const char* message) {
 // Warming a model means issuing REQUEST_MODEL so the streamer loads it BEFORE a spawn/skin is
 // confirmed -- then the drained spawn job finds HAS_MODEL_LOADED already true and reaches
 // CREATE_VEHICLE on its FIRST game-thread fire instead of re-queueing for seconds while the
-// model streams. REQUEST_MODEL / IS_MODEL_VALID are NOT worker-safe (hardware-confirmed
-// 2026-06-17: issuing them from the scePad worker faulted GTA to the dashboard), so the warm
+// model streams. REQUEST_MODEL / IS_MODEL_VALID are NOT worker-safe (on hardware, issuing them
+// from the scePad worker faulted GTA to the dashboard), so the warm
 // runs on the GAME thread as a lightweight PREWARM_MODEL job drained by the frame hook -- the
 // exact lane the spawn/skin jobs already use. The worker only records the desired model and,
 // edge-triggered, enqueues the job; every streaming-native call happens in
@@ -63,32 +63,12 @@ volatile uint32_t gtav_prewarm_stage = 0;
 // cross-thread visibility -- a plain 32-bit store/load, no dependent data rides it.
 static volatile uint32_t g_prewarm_target_model = 0;
 
-#if GTAV_MENU_ENABLE_VEHICLE_PRELOAD && GTAV_MENU_ENABLE_FRAME_HOOK
-// Last model the worker enqueued a PREWARM job for, so a steady hover (the worker tick fires
-// ~90 Hz) enqueues ONCE on change instead of flooding the 32-slot queue every tick -- the job
-// self-requeues while a model is still streaming, so one enqueue per change suffices.
-static uint32_t g_prewarm_last_enqueued = 0;
-#endif
-
 // Worker-safe: record the model to keep warm and, on change, kick a game-thread PREWARM job.
 // 0 means "stop warming" (cursor left the spawn rows). NEVER calls a streaming native on the
-// worker -- it only updates state and pushes to the SPSC job queue (the lane spawns already
-// use). No-op unless built with vehicle preload + the frame hook.
+// worker. The hover preload is retired, so this is now a no-op: cold models stream through the
+// game-thread spawn job.
 static void prewarm_enqueue(uint32_t model) {
-#if GTAV_MENU_ENABLE_VEHICLE_PRELOAD && GTAV_MENU_ENABLE_FRAME_HOOK
-  g_prewarm_target_model = model;
-  if (model == g_prewarm_last_enqueued) return;  // edge-trigger: enqueue only on change
-  // Advance the edge-trigger marker ONLY when the job is actually queued. If the hook is not
-  // live yet (the install write lands shortly after init) or the queue is momentarily full,
-  // leave it unchanged so the next worker tick retries -- otherwise the model would be marked
-  // "enqueued" without a job ever running and never get warmed until the cursor moved away.
-  if (gtav_frame_hook_is_active() &&
-      gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_PREWARM_MODEL, model)) {
-    g_prewarm_last_enqueued = model;
-  }
-#else
   (void)model;
-#endif
 }
 
 // Non-blocking preload of the vehicle model under the menu cursor. Called every worker tick
@@ -98,7 +78,9 @@ static void prewarm_enqueue(uint32_t model) {
 // PREWARM job -- the REQUEST_MODEL itself runs on the game thread. The actual CREATE_VEHICLE
 // still runs from the drained spawn job (which re-requests the model itself), so the preload
 // is a pure accelerator: a failed/cold preload never blocks or breaks a spawn.
-extern "C" void gtav_features_preload_highlighted_vehicle(uint32_t model) { prewarm_enqueue(model); }
+extern "C" void gtav_features_preload_highlighted_vehicle(uint32_t model) {
+  prewarm_enqueue(model);
+}
 
 // One-shot pre-warm issued at the moment a spawn/skin is QUEUED, so an instant select (no
 // hover dwell) still starts model streaming at queue time. Shares prewarm_enqueue's single
@@ -140,17 +122,177 @@ extern "C" {
 volatile uint32_t gtav_skin_stage = 0;
 }
 
-// Defined in saved_vehicles.inc (included later): a pending saved build belongs to one spawn
-// attempt of its own model.
+// Bounded immutable submissions. Slot state publishes payload before queue visibility.
+struct VehicleSpawnRequest {
+  uint32_t state, token, model, saved, action, abort_token;
+  uint32_t mods[GTAV_SAVED_VEHICLE_MOD_SLOTS];
+  int policy[6];
+  time_t deadline;
+  uint32_t attempts, last_frame, requested, reported;
+};
+static VehicleSpawnRequest g_vehicle_requests[32];
+static uint32_t g_vehicle_request_serial;
+static uint32_t g_vehicle_requests_cancelled;
+static uint32_t g_spawn_publishers;
+struct SpawnPublisher {
+  bool admitted = false;
+  SpawnPublisher() {
+    uint32_t state = __atomic_load_n(&g_spawn_publishers, __ATOMIC_ACQUIRE);
+    while (!(state & 0x80000000u) && (state & 0x7fffffffu) != 0x7fffffffu) {
+      if (__atomic_compare_exchange_n(&g_spawn_publishers, &state, state + 1, false,
+                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        admitted = true;
+        break;
+      }
+    }
+  }
+  ~SpawnPublisher() {
+    if (admitted) __atomic_fetch_sub(&g_spawn_publishers, 1u, __ATOMIC_RELEASE);
+  }
+};
+static uint32_t g_spawn_cancel_cutoff[5];
+static unsigned spawn_request_family(uint32_t action) {
+  switch (action) {
+    case GTAV_NATIVE_SHELL_ACTION_SPAWN_PED:
+      return 1;
+    case GTAV_NATIVE_SHELL_ACTION_SPAWN_OBJECT:
+      return 2;
+    case GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD:
+      return 3;
+    case GTAV_NATIVE_SHELL_ACTION_SET_PLAYER_MODEL:
+      return 4;
+    default:
+      return 0;
+  }
+}
+// action==0 cancels the existing set without closing admission for future requests.
+static void spawn_requests_cancel_existing(uint32_t action = 0) {
+  const uint32_t cutoff = __atomic_load_n(&g_vehicle_request_serial, __ATOMIC_ACQUIRE);
+  for (unsigned i = 0; i < 5; ++i) {
+    if (action && i != spawn_request_family(action)) continue;
+    uint32_t old = __atomic_load_n(&g_spawn_cancel_cutoff[i], __ATOMIC_RELAXED);
+    while (old < cutoff &&
+           !__atomic_compare_exchange_n(&g_spawn_cancel_cutoff[i], &old, cutoff, false,
+                                        __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {
+    }
+  }
+}
+static bool spawn_request_cancelled(const VehicleSpawnRequest* r) {
+  return __atomic_load_n(&r->abort_token, __ATOMIC_ACQUIRE) >= r->token ||
+         __atomic_load_n(&g_vehicle_requests_cancelled, __ATOMIC_ACQUIRE) ||
+         r->token <= __atomic_load_n(&g_spawn_cancel_cutoff[spawn_request_family(r->action)],
+                                     __ATOMIC_ACQUIRE);
+}
+static VehicleSpawnRequest* g_active_vehicle_request;
+static bool scene_model_requested(uint32_t model);
+static bool spawn_model_requested(uint32_t model) {
+  for (auto& r : g_vehicle_requests)
+    if (__atomic_load_n(&r.state, __ATOMIC_ACQUIRE) == 2 && r.requested && r.model == model)
+      return true;
+  return false;
+}
+
+static uint32_t spawn_request_create(uint32_t model, const uint32_t* mods,
+                                     uint32_t action = GTAV_NATIVE_SHELL_ACTION_SPAWN_VEHICLE) {
+  const SpawnPublisher publisher;
+  if (!publisher.admitted) return 0;
+  if (__atomic_load_n(&g_vehicle_requests_cancelled, __ATOMIC_ACQUIRE)) return 0;
+  for (auto& r : g_vehicle_requests) {
+    uint32_t empty = 0;
+    if (!__atomic_compare_exchange_n(&r.state, &empty, 1u, false, __ATOMIC_ACQUIRE,
+                                     __ATOMIC_RELAXED))
+      continue;
+    uint32_t serial = __atomic_load_n(&g_vehicle_request_serial, __ATOMIC_RELAXED);
+    do {
+      if (serial == UINT32_MAX) {
+        __atomic_store_n(&r.state, 0u, __ATOMIC_RELEASE);
+        return 0;
+      }
+    } while (!__atomic_compare_exchange_n(&g_vehicle_request_serial, &serial, serial + 1, false,
+                                          __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+    __atomic_store_n(&r.token, serial + 1, __ATOMIC_RELAXED);
+    r.model = model;
+    r.action = action;
+    r.saved = mods != nullptr;
+    r.policy[0] = g_spawn_preserve_speed;
+    r.policy[1] = g_spawn_aircraft_in_flight;
+    r.policy[2] = g_spawn_replace_previous;
+    r.policy[3] = g_spawn_upgraded_enabled;
+    r.policy[4] = g_spawn_maxed_enabled;
+    r.policy[5] = g_spawn_invincible_enabled;
+
+    if (mods) memcpy(r.mods, mods, sizeof(r.mods));
+    r.deadline = 0;
+    r.attempts = r.requested = r.reported = 0;
+    r.last_frame = UINT32_MAX;
+    __atomic_store_n(&r.state, 2u, __ATOMIC_RELEASE);
+    return serial + 1;
+  }
+  return 0;
+}
+static VehicleSpawnRequest* spawn_request_find(uint32_t token) {
+  for (auto& r : g_vehicle_requests)
+    if (__atomic_load_n(&r.state, __ATOMIC_ACQUIRE) == 2 &&
+        __atomic_load_n(&r.token, __ATOMIC_RELAXED) == token)
+      return &r;
+  return nullptr;
+}
+static void spawn_request_abort(uint32_t token) {
+  auto* r = spawn_request_find(token);
+  if (!r) return;
+  uint32_t old = __atomic_load_n(&r->abort_token, __ATOMIC_RELAXED);
+  while (old < token && !__atomic_compare_exchange_n(&r->abort_token, &old, token, false,
+                                                     __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {
+  }
+}
+static int spawn_policy(unsigned index, int current) {
+  return g_active_vehicle_request ? g_active_vehicle_request->policy[index] : current;
+}
+static void release_vehicle_model(int worker, uint32_t model) {
+  // The request owns the release when creation is running inside a request.
+  if (!g_active_vehicle_request && g_n.set_model_as_no_longer_needed)
+    invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+}
+static void spawn_request_retire(VehicleSpawnRequest* r) {
+  if (r->requested && g_n.set_model_as_no_longer_needed) {
+    bool shared = false;
+    for (auto& other : g_vehicle_requests)
+      if (&other != r && __atomic_load_n(&other.state, __ATOMIC_ACQUIRE) == 2 && other.requested &&
+          other.model == r->model)
+        shared = true;
+    if (!shared && !scene_model_requested(r->model))
+      invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, r->model);
+  }
+  __atomic_store_n(&r->state, 0u, __ATOMIC_RELEASE);
+}
+static void spawn_requests_cancel_all() {
+  __atomic_fetch_or(&g_spawn_publishers, 0x80000000u, __ATOMIC_ACQ_REL);
+  __atomic_store_n(&g_vehicle_requests_cancelled, 1u, __ATOMIC_RELEASE);
+}
+static int spawn_requests_busy() {
+  if (__atomic_load_n(&g_spawn_publishers, __ATOMIC_ACQUIRE) & 0x7fffffffu) return 1;
+  for (auto& r : g_vehicle_requests)
+    if (__atomic_load_n(&r.state, __ATOMIC_ACQUIRE)) return 1;
+  return 0;
+}
+[[maybe_unused]] static void spawn_requests_cleanup_tick() {
+  for (auto& r : g_vehicle_requests)
+    if (__atomic_load_n(&r.state, __ATOMIC_ACQUIRE) == 2 && spawn_request_cancelled(&r))
+      spawn_request_retire(&r);
+}
+
+// Defined in saved_vehicles.inc: apply only the active immutable request snapshot.
 static void saved_vehicle_build_begin(uint32_t model);
 static void saved_vehicle_build_end();
-static void saved_vehicle_build_cancel();
 
-// For the length of one spawn attempt: the attempt takes a pending saved build of its model, and
-// whatever it does not apply is gone when the attempt returns.
+// Limit saved-build application to the active creation attempt.
 struct SavedVehicleBuildScope {
-  explicit SavedVehicleBuildScope(uint32_t model) { saved_vehicle_build_begin(model); }
-  ~SavedVehicleBuildScope() { saved_vehicle_build_end(); }
+  explicit SavedVehicleBuildScope(uint32_t model) {
+    saved_vehicle_build_begin(model);
+  }
+  ~SavedVehicleBuildScope() {
+    saved_vehicle_build_end();
+  }
   SavedVehicleBuildScope(const SavedVehicleBuildScope&) = delete;
   SavedVehicleBuildScope& operator=(const SavedVehicleBuildScope&) = delete;
 };
@@ -222,11 +364,9 @@ static uint32_t spawn_vehicle_model_hash(uint32_t model, int allow_block) {
       }
     }
   }
-  // A full roster refuses, unless this spawn replaces the previous menu vehicle (its slot frees
-  // once the new one is seated).
-  if (spawned_vehicle_room() <= 0 && !(g_spawn_replace_previous && previous_owned)) {
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(allow_block, g_n.set_model_as_no_longer_needed, model);
+  // Refuse before creation even for replacement: deletion may fail.
+  if (spawned_vehicle_room() <= 0) {
+    if (g_n.set_model_as_no_longer_needed) release_vehicle_model(allow_block, model);
     gtav_spawn_stage = 0;
     return direct_spawn_result(GTAV_FEATURE_RESULT_FAILED, kSpawnedVehiclesFull);
   }
@@ -234,19 +374,23 @@ static uint32_t spawn_vehicle_model_hash(uint32_t model, int allow_block) {
   if (occupied < 0) occupied = 0;
   const int anchor = occupied ? occupied : ped;
   Vec3 pos = invoke_vector(g_n.get_entity_coords, anchor, 1);
-  float speed = occupied && g_spawn_preserve_speed && g_n.get_entity_speed
-      ? invoke_return<float>(g_n.get_entity_speed, occupied) : 0.0f;
+  float speed = occupied && spawn_policy(0, g_spawn_preserve_speed) && g_n.get_entity_speed
+                    ? invoke_return<float>(g_n.get_entity_speed, occupied)
+                    : 0.0f;
   if (!__builtin_isfinite(speed) || speed < 0.0f) speed = 0.0f;
-  int cls = g_n.get_vehicle_class_from_name ? invoke_return<int>(g_n.get_vehicle_class_from_name, model) : -1;
-  const int airborne = g_spawn_aircraft_in_flight && (cls == 15 || cls == 16);
+  int cls = g_n.get_vehicle_class_from_name
+                ? invoke_return<int>(g_n.get_vehicle_class_from_name, model)
+                : -1;
+  const int airborne = spawn_policy(1, g_spawn_aircraft_in_flight) && (cls == 15 || cls == 16);
   float sx = pos.x + f32_from_bits(0x40a00000u);  // 5.0f
   float sy = pos.y;
   float sz = pos.z + f32_from_bits(0x3f800000u);  // 1.0f
   // Keep a foreign vehicle intact and avoid creating its replacement inside it.
   if (occupied && occupied == previous_menu_vehicle && previous_owned &&
-      g_spawn_replace_previous)
+      spawn_policy(2, g_spawn_replace_previous))
     sx = pos.x;
-  float heading = g_n.get_entity_heading ? invoke_return<float>(g_n.get_entity_heading, anchor) : 0.0f;
+  float heading =
+      g_n.get_entity_heading ? invoke_return<float>(g_n.get_entity_heading, anchor) : 0.0f;
   if (airborne) {
     sz = pos.z + 60.0f;
     if (speed < 55.0f) speed = 55.0f;
@@ -258,11 +402,11 @@ static uint32_t spawn_vehicle_model_hash(uint32_t model, int allow_block) {
   int vehicle =
       invoke_return_ctx<int>(worker, g_n.create_vehicle, model, sx, sy, sz, heading, 0, 0);
   if (!vehicle) {
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+    if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
     gtav_spawn_stage = 0;
     return direct_spawn_result(GTAV_FEATURE_RESULT_FAILED, "create vehicle failed");
   }
+  track_spawned_vehicle(vehicle);
   gtav_spawn_stage = 6;
 
   if (g_n.set_entity_as_mission_entity)
@@ -276,8 +420,7 @@ static uint32_t spawn_vehicle_model_hash(uint32_t model, int allow_block) {
   const int seated = invoke_return_ctx<int>(worker, g_n.get_vehicle_ped_is_in, ped, 0) == vehicle;
   if (!seated) {
     invoke_void_ctx(worker, g_n.delete_entity, &vehicle);
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+    if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
     gtav_spawn_stage = 0;
     return direct_spawn_result(GTAV_FEATURE_RESULT_FAILED, "vehicle seat transfer failed");
   }
@@ -285,10 +428,10 @@ static uint32_t spawn_vehicle_model_hash(uint32_t model, int allow_block) {
     invoke_void_ctx(worker, g_n.set_vehicle_forward_speed, vehicle, speed);
   // The roster is the authority: world and mission vehicles are never eligible. The old car is
   // claimed first, as Delete Vehicle and Clear Vehicles do; one the game kept stays tracked, so
-  // Clear Vehicles can still delete it (PS4 attempt 062: an unclaimed car outlived its delete,
-  // left the roster and was never cleared).
-  if (g_spawn_replace_previous && previous_owned && previous_menu_vehicle != vehicle &&
-      g_n.delete_entity) {
+  // Clear Vehicles can still delete it (on PS4 an unclaimed car outlived its delete, left the
+  // roster and was never cleared).
+  if (spawn_policy(2, g_spawn_replace_previous) && previous_owned &&
+      previous_menu_vehicle != vehicle && g_n.delete_entity) {
     for (int i = 0; i < g_spawned_vehicle_count; ++i) {
       if (g_spawned_vehicle_roster[i] != previous_menu_vehicle) continue;
       int owned = previous_menu_vehicle;
@@ -310,34 +453,22 @@ static uint32_t spawn_vehicle_model_hash(uint32_t model, int allow_block) {
 
   // Release the model LAST, after the vehicle exists, is owned, and the ped is seated, so the
   // streamer never frees it out from under the seat assignment.
-  if (g_n.set_model_as_no_longer_needed)
-    invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+  if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
 
   g_last_spawned_vehicle = vehicle;
-  track_spawned_vehicle(vehicle);
   gtav_spawn_stage = 7;
+  if (spawn_policy(2, g_spawn_replace_previous) && previous_owned &&
+      previous_menu_vehicle != vehicle && roster_handle_alive(previous_menu_vehicle))
+    return direct_spawn_result(GTAV_FEATURE_RESULT_FAILED,
+                               "spawned vehicle; previous vehicle cleanup pending");
   return direct_spawn_result(GTAV_FEATURE_RESULT_OK, "spawned vehicle");
 }
-
-// Game-thread model-streaming wait deadline (seconds). The spawn/skin jobs re-run once
-// per hook fire and self-requeue while a model streams. A fire-counted retry budget is
-// wrong: with a fast per-frame pump (e.g. the PLAYER_PED_ID lane, ~6000 fires/s) it burns
-// out in milliseconds -- long before a model can stream in -- so the spawn gives up and
-// nothing appears, while a slow input-gated pump spans many seconds for the same count.
-// Gate the give-up on wall-clock seconds instead, making completion independent of the
-// pump's fire rate. time() is 1s-coarse, which is fine: success fires the instant
-// HAS_MODEL_LOADED is true; this only bounds when we stop waiting. IS_MODEL_VALID /
-// IS_MODEL_IN_CDIMAGE are checked first, so only valid (fast-streaming) models reach the
-// wait -- the full window is rarely hit. Tunable via -DGTAV_MODEL_STREAM_WAIT_SECONDS.
-#ifndef GTAV_MODEL_STREAM_WAIT_SECONDS
-#define GTAV_MODEL_STREAM_WAIT_SECONDS 8
-#endif
 
 // Hard ceiling on real (frame-advanced) streaming attempts for one in-flight request,
 // independent of the wall clock. The wall-clock budget alone is NOT sufficient: its
 // deadline lives in a single static per job family while the hook's queue can hold jobs
 // for DIFFERENT models at once, so two spawns in flight each reset the other's deadline on
-// every execution and the budget never expires. Live 2026-09-17: ~606k requeues against an
+// every execution and the budget never expires. On hardware: ~606k requeues against an
 // 8s budget, which saturated the game thread and hung GTA. This cap cannot be reset by an
 // interleaved request -- only a terminal status clears it -- so total work stays bounded
 // however the queue interleaves. ~2x the frames in the wall-clock budget at 60fps.
@@ -353,11 +484,11 @@ static uint32_t spawn_vehicle_model_hash(uint32_t model, int allow_block) {
 // clears *pending on every terminal status except LOADED, where the caller clears it after the
 // spawn succeeds. The caller maps the returned status onto its own result reporter + message.
 enum ModelStreamStatus {
-  MODEL_STREAM_LOADED,      // resident -> caller spawns now
-  MODEL_STREAM_PENDING,     // still streaming, requeued onto the frame hook
-  MODEL_STREAM_QUEUE_FULL,  // frame-hook job queue full
-  MODEL_STREAM_NO_HOOK,     // no frame hook in this build
-  MODEL_STREAM_TIMEOUT,      // streaming wall-clock budget exhausted
+  MODEL_STREAM_LOADED,        // resident -> caller spawns now
+  MODEL_STREAM_PENDING,       // still streaming, requeued onto the frame hook
+  MODEL_STREAM_QUEUE_FULL,    // frame-hook job queue full
+  MODEL_STREAM_NO_HOOK,       // no frame hook in this build
+  MODEL_STREAM_TIMEOUT,       // streaming wall-clock budget exhausted
   MODEL_STREAM_NOT_RESIDENT,  // cold model, and issuing the request would poison the streamer
 };
 
@@ -375,136 +506,9 @@ typedef struct ModelStreamJob {
   uint32_t pending;     // model currently in flight for this family (0 = idle)
   time_t deadline;      // wall-clock give-up for `pending`
   uint32_t attempts;    // frame-advanced attempts spent on `pending`
-  uint32_t last_frame;   // frame this family last claimed
-  uint32_t reported;     // model the "pending" status has already been reported for
-  uint32_t owner_waits;  // consecutive fires declined by the owner gate
+  uint32_t last_frame;  // frame this family last claimed
+  uint32_t reported;    // model the "pending" status has already been reported for
 } ModelStreamJob;
-
-// ---------------------------------------------------------------------------------------------
-// Script-resource owner census (read-only).
-//
-// See include/gtavmenu/script_handler_census.h for the mechanism. In short: the streaming natives
-// attribute a model to the script that called them, and our hook chains a native every script
-// calls, so an ungated request lands on a transient script and is reclaimed. The census watches
-// which CGameScriptHandler owns each fire so a streaming job can wait for a long-lived one.
-//
-// Compiled out entirely unless the census gate is on; `model_stream_owner_ok()` then returns 1 so
-// the lane behaves exactly as it does today.
-// ---------------------------------------------------------------------------------------------
-
-// Minimum frames a candidate must have been alive before we trust it with a streaming request.
-// Until the census has this much history every fire is declined and the job simply requeues, so a
-// spawn issued in the first ~2s after inject waits that long.
-#ifndef GTAV_MODEL_STREAM_OWNER_MIN_AGE_FRAMES
-#define GTAV_MODEL_STREAM_OWNER_MIN_AGE_FRAMES 120u
-#endif
-
-// How stale the dominant slot may be and still be trusted. A CGameScriptHandler is a heap
-// pointer: a dead script's handler can be freed and a different script allocated at the same
-// address, so a slot we have not seen recently must not be trusted however old it looks.
-#ifndef GTAV_MODEL_STREAM_OWNER_MAX_STALE_FRAMES
-#define GTAV_MODEL_STREAM_OWNER_MAX_STALE_FRAMES 8u
-#endif
-
-// Hard ceiling on consecutive fires the owner gate may decline for ONE request.
-//
-// Without a ceiling the owner gate is an unbounded loop: the wall-clock deadline and the attempt
-// budget are both checked inside model_stream_step, which a declined fire never reaches, so a
-// request whose owner never becomes dominant would requeue at the hook's full rate forever with
-// gtav_spawn_stage stuck at 0 and no error ever reported. It calls no native, so it cannot hang
-// the game the way the earlier ungated loops did -- but it would spin silently, which is worse to
-// diagnose. On expiry the job falls through to the normal path: it issues one request on whatever
-// fire it has (pre-fix behaviour), the wall-clock deadline is already long past, and
-// model_stream_step reports "model not loaded". A fire count rather than time() because this is
-// evaluated up to ~8235 times a second. ~24s at the measured fire rate.
-#ifndef GTAV_MODEL_STREAM_OWNER_MAX_WAIT_FIRES
-#define GTAV_MODEL_STREAM_OWNER_MAX_WAIT_FIRES 200000u
-#endif
-
-#if GTAV_MENU_ENABLE_MODEL_STREAM_OWNER_CENSUS && GTAV_MENU_ENABLE_FRAME_HOOK
-static GtavScriptHandlerCensus g_sh_census;
-
-// Published for a host-side debug reader. Exported (external linkage) like gtav_spawn_stage so
-// --gc-sections cannot drop them and llvm-nm can find them in the mapped module.
-extern "C" {
-volatile uint64_t gtav_sh_fires = 0;
-volatile uint64_t gtav_sh_fires_no_handler = 0;
-volatile uint32_t gtav_sh_distinct = 0;
-volatile uint32_t gtav_sh_overflow = 0;
-volatile uint32_t gtav_sh_frames_observed = 0;
-volatile uint64_t gtav_sh_dominant = 0;
-volatile uint64_t gtav_sh_dominant_fires = 0;
-volatile uint32_t gtav_sh_dominant_frames = 0;
-volatile uint32_t gtav_sh_dominant_age = 0;
-volatile uint32_t gtav_sh_coverage_pct = 0;
-}
-
-static void model_stream_census_publish(void) {
-  gtav_sh_fires = g_sh_census.fires;
-  gtav_sh_fires_no_handler = g_sh_census.fires_no_handler;
-  gtav_sh_distinct = g_sh_census.used;
-  gtav_sh_overflow = g_sh_census.overflow;
-  gtav_sh_frames_observed = g_sh_census.frames_observed;
-  gtav_sh_coverage_pct = gtav_sh_census_coverage_pct(&g_sh_census);
-  const int slot = gtav_sh_census_dominant_slot(&g_sh_census);
-  if (slot < 0) {
-    gtav_sh_dominant = 0;
-    gtav_sh_dominant_fires = 0;
-    gtav_sh_dominant_frames = 0;
-    gtav_sh_dominant_age = 0;
-    return;
-  }
-  gtav_sh_dominant = g_sh_census.slots[slot].handler;
-  gtav_sh_dominant_fires = g_sh_census.slots[slot].fires;
-  gtav_sh_dominant_frames = g_sh_census.slots[slot].frames_present;
-  gtav_sh_dominant_age = g_sh_census.slots[slot].last_frame - g_sh_census.slots[slot].first_frame;
-}
-#endif
-
-// Observe this hook fire. Called from gtav_features_game_thread_tick(), which the frame hook runs
-// on EVERY fire, in the same script context and inside the same drain guard as the jobs -- so the
-// handler the census records and the handler a job reads are the same fire's, by construction.
-// [[maybe_unused]]: the only caller is gtav_features_game_thread_tick(), which lives inside
-// weapon_fx.inc's GTAV_MENU_ENABLE_FRAME_HOOK block, so a no-frame-hook build has no caller.
-[[maybe_unused]] static void model_stream_census_tick(void) {
-#if GTAV_MENU_ENABLE_MODEL_STREAM_OWNER_CENSUS && GTAV_MENU_ENABLE_FRAME_HOOK
-  if (!g_n.get_frame_count) return;  // nothing to bucket fires into
-  gtav_sh_census_observe(&g_sh_census, gtav_frame_hook_current_script_handler(),
-                         invoke_return<uint32_t>(g_n.get_frame_count));
-  model_stream_census_publish();
-#endif
-}
-
-#if GTAV_MENU_ENABLE_MODEL_STREAM_OWNER_FILTER && GTAV_MENU_ENABLE_FRAME_HOOK
-extern "C" {
-volatile uint64_t gtav_ms_owner_skips = 0;
-}
-#endif
-
-// Is THIS hook fire attributable to a long-lived script?
-//
-// MUST be checked BEFORE model_stream_defer_to_next_frame's frame claim, and that ordering is the
-// whole design. The claim is check-and-set: the first execution in a new frame takes the frame and
-// every other execution that frame defers. The drain gives a pending job ~137 executions per frame
-// (one per fire), so declining a fire costs essentially nothing -- but only if declining it does
-// NOT consume the frame. Check the owner after the claim and the success condition collapses from
-// "does the dominant script fire at least once this frame" (~1.0) to "is it the FIRST caller this
-// frame" (~1/137), which would issue ~3 requests across the whole 8s budget and read as a false
-// negative on the ownership hypothesis. tests/test_features_static.py asserts the source order.
-static int model_stream_owner_ok(void) {
-#if GTAV_MENU_ENABLE_MODEL_STREAM_OWNER_FILTER && GTAV_MENU_ENABLE_FRAME_HOOK
-  const uint64_t handler = gtav_frame_hook_current_script_handler();
-  if (gtav_sh_census_is_dominant(&g_sh_census, handler,
-                                 GTAV_MODEL_STREAM_OWNER_MIN_AGE_FRAMES,
-                                 GTAV_MODEL_STREAM_OWNER_MAX_STALE_FRAMES)) {
-    return 1;
-  }
-  gtav_ms_owner_skips = gtav_ms_owner_skips + 1;
-  return 0;
-#else
-  return 1;  // filter compiled out: every fire is eligible (pre-existing behaviour)
-#endif
-}
 
 // Has the game rendered a new frame since this family's last streaming step?
 //
@@ -513,7 +517,7 @@ static int model_stream_owner_ok(void) {
 // however, makes progress per FRAME. Re-issuing REQUEST_MODEL on every fire therefore does
 // no extra good and actively harms: it re-registers the same request ~137x per frame and
 // floods the streaming system, which is how a single spawn ran up 2.7M drained jobs and
-// left the model permanently "pending" (live 2026-09-17).
+// left the model permanently "pending" (seen on hardware).
 //
 // Returning 0 means "defer": the caller requeues without touching a native, so the job
 // stays alive and its wall-clock deadline keeps running, but the streamer is touched at
@@ -527,8 +531,8 @@ static int model_stream_frame_advanced(ModelStreamJob* job) {
   return 1;
 }
 
-// Requeue this streaming job unchanged, doing no native work. Shared by the owner gate, the
-// frame-gate defer path and the "still streaming" tail below.
+// Requeue this streaming job unchanged, doing no native work. Shared by the frame-gate defer path
+// and the "still streaming" tail below.
 static ModelStreamStatus model_stream_requeue([[maybe_unused]] uint32_t action,
                                               [[maybe_unused]] uint32_t model,
                                               ModelStreamJob* job) {
@@ -552,41 +556,26 @@ static void model_stream_adopt(uint32_t model, ModelStreamJob* job) {
   job->deadline = time(NULL) + GTAV_MODEL_STREAM_WAIT_SECONDS;
   job->attempts = 0;
   job->reported = 0;
-  job->owner_waits = 0;
 }
 
-// Should this streaming job stand down until the game renders another frame -- or until a fire
-// owned by a long-lived script comes along?
+// Should this streaming job stand down until the game renders another frame?
 //
 // Call this EXACTLY ONCE per job execution, at the very top of the body, before any native. It is
 // check-and-set on the frame: the first call in a new frame claims it and returns 0 (proceed),
 // later calls return 1 after silently requeueing. Calling it twice in one execution is a bug --
 // the first call claims the frame, the second then defers unconditionally, so the job requeues
-// forever (live 2026-09-17: jobs_run climbing ~16k/sec with gtav_spawn_stage stuck at 0).
+// forever (on hardware: jobs_run climbing ~16k/sec with gtav_spawn_stage stuck at 0).
 //
 // Deferred fires are deliberately silent: at ~137 fires per frame per job, reporting them would
 // push a status event per fire, evicting the 16-slot event ring in milliseconds and hiding the
 // result an operator is waiting for.
 //
-// Gating the WHOLE body (not just the REQUEST_MODEL call) is required, not merely tidy: the
-// terminal SET_MODEL_AS_NO_LONGER_NEEDED releases the model from the CALLING script's handler too
-// (eboot 0x1c09760: same fs:[0] -> -0x140 -> +0x198 chain, vtable slot 15). If requests were
-// attributed to a long-lived script while releases kept landing on random transient ones, every
-// model we streamed would be pinned on that script forever.
-static int model_stream_defer_to_next_frame(uint32_t action, uint32_t model, ModelStreamJob* job) {
-  // Adopt FIRST so the wall-clock budget is armed before anything can defer. The owner gate below
-  // can decline for many seconds, and a request that had not armed its deadline yet would have
-  // nothing to expire against.
+// Gating the WHOLE body (not just the REQUEST_MODEL call) keeps every native the job issues,
+// the terminal SET_MODEL_AS_NO_LONGER_NEEDED included, to one execution per frame.
+[[maybe_unused]] static int model_stream_defer_to_next_frame(uint32_t action, uint32_t model,
+                                                             ModelStreamJob* job) {
+  // Adopt FIRST so the wall-clock budget is armed before anything can defer.
   model_stream_adopt(model, job);
-  if (!model_stream_owner_ok()) {
-    if (++job->owner_waits < GTAV_MODEL_STREAM_OWNER_MAX_WAIT_FIRES) {
-      (void)model_stream_requeue(action, model, job);  // wrong owner: do NOT consume the frame
-      return 1;
-    }
-    // Waited too long for an owner: stop declining and let the body run, so the request is issued
-    // and the normal deadline path reports a failure instead of spinning silently.
-    job->owner_waits = 0;
-  }
   if (model_stream_frame_advanced(job)) return 0;
   (void)model_stream_requeue(action, model, job);
   return 1;
@@ -598,24 +587,10 @@ static int model_stream_defer_to_next_frame(uint32_t action, uint32_t model, Mod
 // rate from ~8235/s to ~60/s, but the status ring is 16 slots, so even 60 writes/sec evicts
 // everything else ~4x a second and hides exactly the result the operator is waiting for -- and
 // each write is a string copy inside the drain's critical section.
-static int model_stream_should_report_pending(ModelStreamJob* job) {
+[[maybe_unused]] static int model_stream_should_report_pending(ModelStreamJob* job) {
   if (job->reported == job->pending) return 0;
   job->reported = job->pending;
   return 1;
-}
-
-// Which native issues the streaming request.
-//
-// REQUEST_MENU_PED_MODEL (eboot 0x1c09560, hash-confirmed 0xA0261AEF7ACFC51E) is REQUEST_MODEL
-// (0x1c09550) plus `or [pending streaming flags], 6` before the identical shared helper, i.e. the
-// same request with two extra streaming flags on top of the helper's own 0x10. If those flags are
-// what actually kicks a load, a cold model streams without any ownership work at all -- so this is
-// a one-line A/B against the owner filter. Default off; falls back when unresolved.
-static uint64_t model_stream_request_native(void) {
-#if GTAV_MENU_ENABLE_MENU_PED_STREAM_REQUEST
-  if (g_n.request_menu_ped_model) return g_n.request_menu_ped_model;
-#endif
-  return g_n.request_model;
 }
 
 #if GTAV_MENU_ENABLE_FRAME_HOOK
@@ -623,13 +598,9 @@ extern "C" {
 volatile uint32_t gtav_ms_requests_issued = 0;
 }
 #endif
-#if GTAV_MENU_ENABLE_STREAM_FORCE_LOAD
-extern "C" {
-volatile uint32_t gtav_ms_force_loads = 0;
-}
-#endif
 
-static ModelStreamStatus model_stream_step(uint32_t action, uint32_t model, ModelStreamJob* job) {
+[[maybe_unused]] static ModelStreamStatus model_stream_step(uint32_t action, uint32_t model,
+                                                            ModelStreamJob* job) {
 #if GTAV_MENU_STREAM_RESIDENT_ONLY
   // Refuse to request a model that is not ALREADY resident.
   //
@@ -648,7 +619,7 @@ static ModelStreamStatus model_stream_step(uint32_t action, uint32_t model, Mode
     return MODEL_STREAM_NOT_RESIDENT;
   }
 #endif
-  invoke_void_ctx(0, model_stream_request_native(), model);
+  invoke_void_ctx(0, g_n.request_model, model);
 #if GTAV_MENU_ENABLE_FRAME_HOOK
   gtav_ms_requests_issued = gtav_ms_requests_issued + 1;
 #endif
@@ -656,20 +627,6 @@ static ModelStreamStatus model_stream_step(uint32_t action, uint32_t model, Mode
     job->attempts = 0;
     return MODEL_STREAM_LOADED;
   }
-#if GTAV_MENU_ENABLE_STREAM_FORCE_LOAD
-  // The request is recorded but unserviced -- see GTAV_MENU_ENABLE_STREAM_FORCE_LOAD. Flush the
-  // streamer synchronously and re-check; a completed flush makes this the ONLY extra work, because
-  // returning LOADED ends the requeue loop immediately. Runs at most once per frame (the caller's
-  // frame gate), and only while a model is genuinely pending.
-  if (g_n.load_all_objects_now) {
-    invoke_void_ctx(0, g_n.load_all_objects_now);
-    gtav_ms_force_loads = gtav_ms_force_loads + 1;
-    if (invoke_return_ctx<int>(0, g_n.has_model_loaded, model)) {
-      job->attempts = 0;
-      return MODEL_STREAM_LOADED;
-    }
-  }
-#endif
   // Counts only frame-advanced attempts, and is cleared solely by a terminal status here or by
   // model_stream_adopt() taking a new model -- see GTAV_MODEL_STREAM_MAX_ATTEMPTS.
   if (time(NULL) >= job->deadline || ++job->attempts >= GTAV_MODEL_STREAM_MAX_ATTEMPTS) {
@@ -699,19 +656,6 @@ static void run_prewarm_model_job(uint32_t param) {
   // Own streaming state, so the warmer and a real spawn cannot steal each other's frame claim.
   static ModelStreamJob warm_job;
   const uint32_t target = g_prewarm_target_model;
-
-  // The release below and the REQUEST_MODEL further down are both attributed to the script that
-  // owns this fire (eboot 0x1c09760 / 0x1c07fb0), so decline a fire we would not want to own --
-  // before the frame claim, for the reason spelled out in model_stream_defer_to_next_frame.
-  if (!model_stream_owner_ok()) {
-#if GTAV_MENU_ENABLE_FRAME_HOOK
-    if (g_prewarm_target_model &&
-        gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_PREWARM_MODEL, g_prewarm_target_model)) {
-      gtav_prewarm_stage = 1;
-    }
-#endif
-    return;
-  }
 
   if (target != warmed_model) {
     // Target moved: release the old model so the streamer can drop it, then adopt the new one.
@@ -781,63 +725,83 @@ static void run_prewarm_model_job(uint32_t param) {
 #endif
 }
 
-// A spawn job that ends before it creates anything: a saved build it carried is dropped with it.
-static void spawn_job_failed(uint32_t result, const char* message) {
-  saved_vehicle_build_cancel();
-  direct_spawn_result(result, message);
-}
+static void finish_spawn_request(uint32_t action, uint32_t model);
 
-extern "C" void gtav_features_run_spawn_hash_job(uint32_t action, uint32_t model, void* ctx) {
-  (void)ctx;
-  static ModelStreamJob job;
-  g_state.last_param = model;
-  // Defer the WHOLE body -- IS_MODEL_* getters included -- until the game renders a new frame
-  // AND this fire belongs to an owner worth attributing the request to. Exactly one gate per
-  // execution, and it also adopts the model / arms the budget; see
-  // model_stream_defer_to_next_frame.
-  if (model_stream_defer_to_next_frame(action, model, &job)) return;
-  if (!g_n.request_model || !g_n.has_model_loaded) {
-    job.pending = 0;
-    spawn_job_failed(GTAV_FEATURE_RESULT_UNAVAILABLE, "missing model streaming natives");
+// Queue payload is an identity, never a model hash or mutable garage slot.
+static void run_vehicle_spawn_request(uint32_t token) {
+  auto* r = spawn_request_find(token);
+  if (!r) return;
+  if (spawn_request_cancelled(r)) {
+    spawn_request_retire(r);
     return;
   }
-  if (g_n.is_model_valid && !invoke_return_ctx<int>(0, g_n.is_model_valid, model)) {
-    job.pending = 0;
-    spawn_job_failed(GTAV_FEATURE_RESULT_FAILED, "model not valid");
+  auto fail = [&](const char* message) {
+    spawn_request_retire(r);
+    direct_spawn_result(GTAV_FEATURE_RESULT_FAILED, message);
+  };
+  if (!r->deadline) r->deadline = time(NULL) + GTAV_MODEL_STREAM_WAIT_SECONDS;
+  if (time(NULL) >= r->deadline || r->attempts >= GTAV_MODEL_STREAM_MAX_ATTEMPTS) {
+    fail("model not loaded");
     return;
   }
-  if (g_n.is_model_in_cdimage && !invoke_return_ctx<int>(0, g_n.is_model_in_cdimage, model)) {
-    job.pending = 0;
-    spawn_job_failed(GTAV_FEATURE_RESULT_FAILED, "model not in cdimage");
+  if (!g_n.request_model || !g_n.has_model_loaded || !g_n.set_model_as_no_longer_needed) {
+    fail("missing model streaming natives");
     return;
   }
-
-  switch (model_stream_step(action, model, &job)) {
-    case MODEL_STREAM_LOADED:
-      break;
-    case MODEL_STREAM_PENDING:
-      // Edge-triggered: once per in-flight model, not once per frame -- see
-      // model_stream_should_report_pending.
-      if (model_stream_should_report_pending(&job)) {
-        direct_spawn_result(GTAV_FEATURE_RESULT_OK, "model pending");
+  const uint32_t frame =
+      g_n.get_frame_count ? invoke_return<uint32_t>(g_n.get_frame_count) : r->last_frame + 1;
+  if (frame != r->last_frame) {
+    r->last_frame = frame;
+    ++r->attempts;
+    if ((g_n.is_model_valid && !invoke_return_ctx<int>(0, g_n.is_model_valid, r->model)) ||
+        (g_n.is_model_in_cdimage &&
+         !invoke_return_ctx<int>(0, g_n.is_model_in_cdimage, r->model))) {
+      fail("model not valid");
+      return;
+    }
+#if GTAV_MENU_STREAM_RESIDENT_ONLY
+    if (!invoke_return_ctx<int>(0, g_n.has_model_loaded, r->model)) {
+      fail("model not streamed in");
+      return;
+    }
+#endif
+    invoke_void_ctx(0, g_n.request_model, r->model);
+    r->requested = 1;
+    if (invoke_return_ctx<int>(0, g_n.has_model_loaded, r->model)) {
+      if (spawn_request_cancelled(r)) {
+        spawn_request_retire(r);
+        return;
       }
+      g_active_vehicle_request = r;
+      finish_spawn_request(r->action, r->model);
+      g_active_vehicle_request = nullptr;
+      spawn_request_retire(r);
       return;
-    case MODEL_STREAM_QUEUE_FULL:
-      spawn_job_failed(GTAV_FEATURE_RESULT_FAILED, "main-thread job queue full");
-      return;
-    case MODEL_STREAM_NO_HOOK:
-      spawn_job_failed(GTAV_FEATURE_RESULT_FAILED, "frame hook unavailable");
-      return;
-    case MODEL_STREAM_TIMEOUT:
-      spawn_job_failed(GTAV_FEATURE_RESULT_FAILED, "model not loaded");
-      return;
-    case MODEL_STREAM_NOT_RESIDENT:
-      spawn_job_failed(GTAV_FEATURE_RESULT_FAILED, "model not streamed in");
-      return;
+    }
   }
-
-  spawn_vehicle_model_hash(model, /*allow_block=*/0);
-  job.pending = 0;
+#if GTAV_MENU_ENABLE_FRAME_HOOK
+  if (r->attempts >= GTAV_MODEL_STREAM_MAX_ATTEMPTS) {
+    fail("model not loaded");
+    return;
+  }
+  if (gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_SPAWN_SAVED_VEHICLE, token)) {
+    if (r->attempts == 1 && !r->reported) {
+      r->reported = 1;
+      direct_spawn_result(GTAV_FEATURE_RESULT_OK, "model pending");
+    }
+    return;
+  }
+#endif
+  fail("main-thread job queue full");
+}
+extern "C" void gtav_features_run_spawn_hash_job(uint32_t action, uint32_t model, void* ctx) {
+  (void)action;
+  (void)ctx;
+  const uint32_t token = spawn_request_create(model, nullptr);
+  if (token)
+    run_vehicle_spawn_request(token);
+  else
+    direct_spawn_result(GTAV_FEATURE_RESULT_FAILED, "spawn request capacity unavailable");
 }
 
 // Skin changer: rebuild the player ped to `model`. Mirrors gtav_features_run_spawn_hash_job
@@ -845,69 +809,26 @@ extern "C" void gtav_features_run_spawn_hash_job(uint32_t action, uint32_t model
 // SET_PLAYER_MODEL + SET_PED_DEFAULT_COMPONENT_VARIATION instead of CREATE_VEHICLE.
 // SET_PLAYER_MODEL is allocation-class (deletes/recreates the player ped) so it must
 // run on the game thread, exactly like spawning.
-extern "C" void gtav_features_run_skin_hash_job(uint32_t action, uint32_t model, void* ctx) {
-  (void)ctx;
+static void apply_requested_skin(uint32_t model) {
   const uint32_t feat = GTAV_NATIVE_SHELL_ACTION_SET_PLAYER_MODEL;
-  static ModelStreamJob job;
-  g_state.last_param = model;
-  // Defer the WHOLE body until the game renders a new frame AND this fire has an owner worth
-  // attributing the request to. Exactly one gate per execution. Before this existed the job
-  // issued REQUEST_MODEL and wrote a status event on EVERY fire -- ~137 of each per frame, the
-  // same double pathology that starved the streamer and hung GTA on the vehicle lane
-  // (2026-09-17). gtav_skin_stage is written AFTER the gate, or the breadcrumb is stamped
-  // ~8.2k/sec and localizes nothing.
-  if (model_stream_defer_to_next_frame(action, model, &job)) return;
-  gtav_skin_stage = 1;
-  if (!g_n.set_player_model || !g_n.player_id || !g_n.request_model || !g_n.has_model_loaded) {
-    job.pending = 0;
+  if (!g_n.set_player_model || !g_n.player_id) {
     unavailable(feat, "missing skin natives");
     return;
   }
-  // Validate before streaming so a bad/foreign catalog name degrades cleanly.
-  if (g_n.is_model_valid && !invoke_return_ctx<int>(0, g_n.is_model_valid, model)) {
-    job.pending = 0;
-    failed(feat, "model not valid");
-    return;
-  }
-  if (g_n.is_model_in_cdimage && !invoke_return_ctx<int>(0, g_n.is_model_in_cdimage, model)) {
-    job.pending = 0;
-    failed(feat, "model not in cdimage");
-    return;
-  }
-
-  switch (model_stream_step(action, model, &job)) {
-    case MODEL_STREAM_LOADED:
-      break;
-    case MODEL_STREAM_PENDING:
-      if (model_stream_should_report_pending(&job)) ok(feat, "model pending");
-      return;
-    case MODEL_STREAM_QUEUE_FULL:
-      failed(feat, "main-thread job queue full");
-      return;
-    case MODEL_STREAM_NO_HOOK:
-      failed(feat, "frame hook unavailable");
-      return;
-    case MODEL_STREAM_TIMEOUT:
-      failed(feat, "model not loaded");
-      return;
-    case MODEL_STREAM_NOT_RESIDENT:
-      failed(feat, "model not streamed in");
-      return;
-  }
-
   // Model resident. SET_PLAYER_MODEL takes the PLAYER index (0 is the valid local
   // player; -1 is invalid), so guard with valid_player_id() which preserves index 0.
   gtav_skin_stage = 2;
   int player = valid_player_id();
   if (player < 0) {
-    job.pending = 0;
     gtav_skin_stage = 0;
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, model);
+    if (g_n.set_model_as_no_longer_needed) release_vehicle_model(0, model);
     failed(feat, "no valid player");
     return;
   }
   gtav_skin_stage = 3;
+  // Existing spawn operations resolve player-relative state; invalidate them before replacement.
+  // The active skin request retires normally after this call, never during its own stack frame.
+  spawn_requests_cancel_existing();
   invoke_void_ctx(0, g_n.set_player_model, player, model);
   // SET_PLAYER_MODEL recreates the ped, so the handle changes -- re-fetch it and apply
   // the default component variation, or the new model can appear with no clothes.
@@ -917,9 +838,15 @@ extern "C" void gtav_features_run_skin_hash_job(uint32_t action, uint32_t model,
     invoke_void_ctx(0, g_n.set_ped_default_component_variation, ped);
   }
   gtav_skin_stage = 5;
-  if (g_n.set_model_as_no_longer_needed)
-    invoke_void_ctx(0, g_n.set_model_as_no_longer_needed, model);
-  job.pending = 0;
+  if (g_n.set_model_as_no_longer_needed) release_vehicle_model(0, model);
   gtav_skin_stage = 0;
   ok(feat, "player model set");
+}
+extern "C" void gtav_features_run_skin_hash_job(uint32_t action, uint32_t model, void* ctx) {
+  (void)ctx;
+  const uint32_t token = spawn_request_create(model, nullptr, action);
+  if (token)
+    run_vehicle_spawn_request(token);
+  else
+    failed(action, "spawn request capacity unavailable");
 }

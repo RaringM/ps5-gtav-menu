@@ -1,6 +1,6 @@
 // Wardrobe / outfit editor (Self > Wardrobe).
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace.
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features.
 //
 // Edits the player ped's clothing: SET_PED_COMPONENT_VARIATION / SET_PED_PROP_INDEX are
 // modify-existing-ped field stores (same worker-safe class as the LSC setters, NOT the
@@ -10,18 +10,18 @@
 // state (drawable+texture per slot) is what Save/Apply Outfit persist via the profile (v8).
 
 struct PedSlot {
-  char name[14];   // inline (no relocation)
-  uint8_t id;      // GTA V component id (0..11) or prop id (0,1,2,6,7)
-  uint8_t is_prop; // 1 = SET_PED_PROP_INDEX slot, 0 = SET_PED_COMPONENT_VARIATION slot
+  char name[14];    // inline (no relocation)
+  uint8_t id;       // GTA V component id (0..11) or prop id (0,1,2,6,7)
+  uint8_t is_prop;  // 1 = SET_PED_PROP_INDEX slot, 0 = SET_PED_COMPONENT_VARIATION slot
 };
 
 // 12 components (ids 0..11) + 5 props. The order is the editor's slot index; it must total
 // GTAV_WARDROBE_SLOTS so the editor arrays and the saved-outfit profile arrays line up.
 static const PedSlot kPedSlots[] = {
-    {"Face", 0, 0},     {"Mask", 1, 0},      {"Hair", 2, 0},   {"Torso", 3, 0},
-    {"Legs", 4, 0},     {"Hands/Bags", 5, 0}, {"Shoes", 6, 0}, {"Neck", 7, 0},
-    {"Undershirt", 8, 0}, {"Armor", 9, 0},   {"Decals", 10, 0}, {"Tops", 11, 0},
-    {"Hat", 0, 1},      {"Glasses", 1, 1},   {"Earrings", 2, 1}, {"Watch", 6, 1},
+    {"Face", 0, 0},       {"Mask", 1, 0},       {"Hair", 2, 0},     {"Torso", 3, 0},
+    {"Legs", 4, 0},       {"Hands/Bags", 5, 0}, {"Shoes", 6, 0},    {"Neck", 7, 0},
+    {"Undershirt", 8, 0}, {"Armor", 9, 0},      {"Decals", 10, 0},  {"Tops", 11, 0},
+    {"Hat", 0, 1},        {"Glasses", 1, 1},    {"Earrings", 2, 1}, {"Watch", 6, 1},
     {"Bracelet", 7, 1},
 };
 static_assert(sizeof(kPedSlots) / sizeof(kPedSlots[0]) == GTAV_WARDROBE_SLOTS,
@@ -206,8 +206,7 @@ static uint32_t cycle_outfit_slot(uint32_t param) {
 static char g_outfit_slot_label[24];
 static const char* outfit_slot_value_label(void) {
   const int occupied = saved_outfit_slot_occupied();
-  const char* format = locale_text_or(occupied ? "value.slot_set" : "value.slot_empty",
-                                      occupied ? "Slot %u [set]" : "Slot %u [empty]");
+  const char* format = gtav_locale_text(occupied ? "value.slot_set" : "value.slot_empty");
   snprintf(g_outfit_slot_label, sizeof(g_outfit_slot_label), format,
            (unsigned)((g_outfit_slot % GTAV_SAVED_OUTFIT_SLOTS) + 1u));
   return g_outfit_slot_label;
@@ -261,7 +260,7 @@ static uint32_t apply_outfit() {
 static int g_wardrobe_cam_handle = 0;
 static int g_wardrobe_cam_started = 0;
 static uint32_t g_wardrobe_cam_last_frame = 0;
-static const float GTAV_WARDROBE_CAM_DIST = 2.4f;    // metres in front of the ped (tune in-game)
+static const float GTAV_WARDROBE_CAM_DIST = 2.4f;     // metres in front of the ped (tune in-game)
 static const float GTAV_WARDROBE_CAM_HEIGHT = 0.25f;  // above the ped origin (~chest framing)
 
 static void wardrobe_cam_teardown(void) {
@@ -276,9 +275,10 @@ static void wardrobe_cam_teardown(void) {
 }
 
 static void wardrobe_cam_game_thread_tick(void) {
-  // Stand down when not in the Wardrobe submenu, or when a mutually-exclusive scripted-cam mode owns
-  // the render cam (free cam / object move / noclip), so two cams never fight for ownership.
-  if (!g_wardrobe_cam_active || g_free_cam_active || g_object_move_mode_enabled || g_noclip_enabled) {
+  // Stand down when not in the Wardrobe submenu, or when a mutually-exclusive scripted-cam mode
+  // owns the render cam (free cam / object move / noclip), so two cams never fight for ownership.
+  if (!g_wardrobe_cam_active || g_free_cam_active || g_object_move_mode_enabled ||
+      g_noclip_enabled) {
     if (g_wardrobe_cam_started) wardrobe_cam_teardown();
     return;
   }

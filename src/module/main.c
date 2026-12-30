@@ -3,7 +3,6 @@
 #include "gtavmenu/log.h"
 #include "gtavmenu/menu.h"
 #include "gtavmenu/native_bridge.h"
-#include "gtavmenu/render_diag.h"
 #include "gtavmenu/render_phase_intercept.h"
 #include "gtavmenu/runtime_config.h"
 #include "gtavmenu/status.h"
@@ -85,9 +84,6 @@ static void* menu_worker(void* arg) {
   }
 #endif
 
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-  gtav_render_diag_worker_begin();  // identify init-time native calls as worker calls too
-#endif
   if (gtav_menu_init(&init) != 0) {
     if (managed)
       atomic_store_explicit(&g_managed_state, GTAV_MENU_WORKER_EXITED, memory_order_release);
@@ -101,20 +97,10 @@ static void* menu_worker(void* arg) {
 
   while (!gtav_menu_stop_requested() &&
          (!managed || !atomic_load_explicit(&g_managed_stop, memory_order_acquire))) {
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_worker_begin();
-#endif
     gtav_menu_worker_tick();
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_worker_end(gtav_menu_worker_period_us(), gtav_native_bridge_render_interval(),
-                                gtav_menu_is_visible(), gtav_native_bridge_is_parked());
-#endif
     if (GTAV_MENU_SMOKE_MAX_TICKS && ++ticks >= GTAV_MENU_SMOKE_MAX_TICKS) {
       break;
     }
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_sleep_begin(gtav_menu_worker_period_us());
-#endif
     usleep(gtav_menu_worker_period_us());
   }
 
@@ -244,11 +230,6 @@ int main(int argc, char** argv) {
   (void)argc;
   (void)argv;
 
-#ifdef GTAV_MENU_INJECT_SYNC_SMOKE
-  menu_worker(NULL);
-  return 0;
-#else
   return gtav_menu_start_thread();
-#endif
 }
 #endif

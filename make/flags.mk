@@ -14,79 +14,39 @@ WARNINGS := -Wall -Wextra -Werror -Wno-unused-parameter
 REPRODUCIBLE_PATH_CFLAGS := -ffile-prefix-map=$(CURDIR)=. -fdebug-prefix-map=$(CURDIR)=. -fdebug-compilation-dir=.
 CFLAGS := $(WARNINGS) -g -O2 -ffunction-sections -fdata-sections $(REPRODUCIBLE_PATH_CFLAGS) $(INCLUDES)
 
-# Production build flags. The retired render, TLS and streaming experiments are not built here
-# and are fixed off in current builds.
-
 # Complete production menu. Address values come from the exact 01.010.002 target
 # configuration and its generated native header; drift tests keep both in sync.
 FEATURE_MENU_CFLAGS := $(CFLAGS) \
-		-DGTAV_MENU_RENDER_DIAGNOSTICS=0 \
-		-DGTAV_RENDER_DIAG_INITIAL_MODE=0 \
-		-DGTAV_RENDER_DIAG_ALPHA=255 \
-		-DGTAV_RENDER_DIAG_BUILD_ID=\"production\" \
-		-DGTAV_RENDER_CYCLE_PROBE=0 \
-		-DGTAV_RENDER_PATH_PROBE=0 \
-		-DGTAV_RENDER_BANK_PROBE=0 \
 		-DGTAV_RENDER_PHASE_INTERCEPT=$(RENDER_PHASE_INTERCEPT) \
 		-DGTAV_MENU_PHASE_DRAW_LIST=$(GTAV_MENU_PHASE_DRAW_LIST) \
 		-DGTAV_MENU_DEFAULT_TARGET_ID=\"$(FEATURE_MENU_TARGET_ID)\" \
-		-DGTAV_MENU_DEFAULT_INSTALL_HOOK=0 \
-		-DGTAV_MENU_DEFAULT_DRY_RUN=1 \
-		-DGTAV_MENU_ENABLE_HOOK_DRY_RUN=0 \
-		-DGTAV_MENU_ENABLE_LIVE_HOOK=0 \
 		-DGTAV_MENU_ENABLE_NATIVE_FEATURES=$(FEATURE_MENU_ENABLE_NATIVE_FEATURES) \
-		-DGTAV_MENU_ENABLE_VEHICLE_PRELOAD=0 \
-		-DGTAV_MENU_ENABLE_MODEL_STREAM_OWNER_CENSUS=0 \
-		-DGTAV_MENU_ENABLE_MODEL_STREAM_OWNER_FILTER=0 \
-		-DGTAV_MENU_ENABLE_MENU_PED_STREAM_REQUEST=0 \
-		-DGTAV_MENU_ENABLE_STREAM_FORCE_LOAD=0 \
 		-DGTAV_MENU_STREAM_RESIDENT_ONLY=0 \
-		-DGTAV_FRAME_HOOK_CAPTURE_SCRIPT_HANDLER=0 \
 		-DGTAV_MENU_GATE_MAINTHREAD_ACTIONS=$(FEATURE_MENU_GATE_MAINTHREAD) \
-		-DGTAV_MENU_UNLOCK_ALL_ACTIONS=0 \
 		-DGTAV_MENU_ENABLE_WORKER_TEXT_OVERLAY=$(GTAV_MENU_ENABLE_WORKER_TEXT_OVERLAY) \
 		-DGTAV_MENU_ENABLE_TOASTS=$(GTAV_MENU_ENABLE_TOASTS) \
-		-DGTAV_MENU_WORKER_TEXT_OVERLAY_RENDER_LIST=1 \
 		-DGTAV_MENU_WORKER_TEXT_OVERLAY_INTERVAL=$(FEATURE_MENU_INTERVAL) \
-		-DGTAV_MENU_DEFAULT_NATIVE_CANARY=0 \
-		-DGTAV_MENU_DEFAULT_NATIVE_CANARY_MAX_FRAMES=0 \
 		-DGTAV_MENU_SMOKE_MAX_TICKS=$(FEATURE_MENU_MAX_TICKS) \
 		-DGTAV_MENU_LOG_TICK_INTERVAL=60 \
 		-DGTAV_MENU_SKIP_RUNTIME_CONFIG=1 \
 		-DGTAV_MENU_DISABLE_NOTIFICATIONS=1 \
 		-DGTAV_MENU_DISABLE_LOG_IO=1 \
-		-DGTAV_MENU_NO_ROOTDIR=1 \
-		-DGTAV_FRAME_HOOK_TLS_SCAN_DIAGNOSTIC=0 \
-		-DGTAV_FRAME_HOOK_USE_REAL_FS_BASE=0
+		-DGTAV_MENU_NO_ROOTDIR=1
 
 # Exact production gameplay-native address header.
-GTAV_MENU_NATIVE_ADDRESSES_HEADER ?= "$(GTAV_TARGET_NATIVE_HEADER)"
 FEATURE_MENU_CFLAGS += -DGTAV_MENU_NATIVE_ADDRESSES_HEADER=\"$(subst ",,$(GTAV_MENU_NATIVE_ADDRESSES_HEADER))\"
-GTAV_MENU_SCRIPT_GLOBALS_HEADER ?= "$(GTAV_TARGET_SCRIPT_HEADER)"
 FEATURE_MENU_CFLAGS += -DGTAV_MENU_SCRIPT_GLOBALS_HEADER=\"$(subst ",,$(GTAV_MENU_SCRIPT_GLOBALS_HEADER))\"
 
 # --- Feature opt-ins that depend on the gameplay/native feature layer ----------
-# Vehicle-preview image, inline button glyphs, and native Scaleform instructional
-# bar all need GTAV_MENU_ENABLE_NATIVE_FEATURES. If that base gate is off, force
+# Vehicle-preview image and native Scaleform instructional bar both need
+# GTAV_MENU_ENABLE_NATIVE_FEATURES. If that base gate is off, force
 # these off fail-closed so the worker can't call feature-layer functions that
 # were compiled out.
-GTAV_MENU_ENABLE_VEHICLE_PREVIEW ?= 0
 # Runtime custom pack lane: one release flag, CUSTOM_PACKS (custom-assets cleanup step 6). The
 # production profile turns it on where the target manifest sets features.customPacks; smoke and
 # every other target leave it off. It builds the worker's engine device + pack stream lane
 # (features/custom_engine.inc, custom_rpf.inc, custom_pack_*.inc), available only when the game
 # sees /data directly. The loader does not copy assets into the sandbox.
-CUSTOM_PACKS ?= 0
-# The per-part gates from before step 6 were removed at the release boundary. For one release any of
-# them given on the command line or in the environment refuses (whatever its value), so a stale
-# command fails loudly instead of building the default lane; drop this refusal after that release.
-CUSTOM_PACKS_REMOVED_VARS := GTAV_MENU_ENABLE_CUSTOM_DEVICE GTAV_MENU_ENABLE_CUSTOM_STREAM \
-	PAYLOAD_LOADER_CUSTOM_STAGE PAYLOAD_LOADER_CUSTOM_PACK_STAGE
-CUSTOM_PACKS_REMOVED_SET := $(strip $(foreach v,$(CUSTOM_PACKS_REMOVED_VARS),\
-	$(if $(filter command% environment%,$(origin $(v))),$(v))))
-ifneq ($(CUSTOM_PACKS_REMOVED_SET),)
-$(error $(CUSTOM_PACKS_REMOVED_SET) $(if $(word 2,$(CUSTOM_PACKS_REMOVED_SET)),were,was) removed; use CUSTOM_PACKS=0 or CUSTOM_PACKS=1; custom assets require game-visible /data)
-endif
 ifeq ($(filter 0 1,$(strip $(CUSTOM_PACKS))),)
 $(error CUSTOM_PACKS must be 0 or 1, not '$(CUSTOM_PACKS)')
 endif
@@ -94,18 +54,8 @@ endif
 GTAV_MENU_ENABLE_CUSTOM_PACKS := $(strip $(CUSTOM_PACKS))
 # The worker sources gate the whole lane on the same single macro (cleanup step 7).
 FEATURE_MENU_CFLAGS += -DGTAV_MENU_ENABLE_CUSTOM_PACKS=$(GTAV_MENU_ENABLE_CUSTOM_PACKS)
-# Retired DLC-route lanes (manager census, startup dlclist overlay, effective dlclist capture),
-# removed in cleanup step 3. Refuse their old gates rather than silently building without them; the
-# build stamp keeps their keys as constant 0 for one release.
-ifneq ($(filter 1,$(GTAV_MENU_ENABLE_CUSTOM_DLC_SNAPSHOT) $(GTAV_MENU_ENABLE_CUSTOM_DLC_OVERLAY) $(GTAV_MENU_ENABLE_EFFECTIVE_DLCLIST_CAPTURE)),)
-$(error CUSTOM_DLC_SNAPSHOT, CUSTOM_DLC_OVERLAY and EFFECTIVE_DLCLIST_CAPTURE are retired; custom content uses the runtime pack lane (CUSTOM_PACKS))
-endif
-GTAV_MENU_ENABLE_BUTTON_GLYPHS ?= 0
-GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM ?= 0
-
 ifeq ($(FEATURE_MENU_ENABLE_NATIVE_FEATURES),0)
 GTAV_MENU_ENABLE_VEHICLE_PREVIEW := 0
-GTAV_MENU_ENABLE_BUTTON_GLYPHS := 0
 GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM := 0
 endif
 
@@ -120,19 +70,6 @@ endif
 # generated header into the feature table.
 ifeq ($(GTAV_MENU_ENABLE_VEHICLE_PREVIEW),1)
 FEATURE_MENU_CFLAGS += -DGTAV_MENU_ENABLE_VEHICLE_PREVIEW=1
-endif
-
-# Real PlayStation button glyphs in the WORKER-drawn fallback instructional bar (bare default OFF).
-# With this on, each entry draws the controller's real button glyph inline via GTA's `~INPUT_*~`
-# text-token substitution (no chip rect) instead of the coloured ASCII chip; a verified (txd, tex)
-# in kHintGlyphInfo, if ever filled, would draw a DRAW_SPRITE glyph ahead of the token. This is the
-# FALLBACK tier -- when GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM is also on and its movie is loaded,
-# the native Scaleform bar (below) supersedes this worker bar entirely. Bakes DRAW_SPRITE + the
-# streamed-texture handshake into the bridge native table (for the optional sprite tier; identical
-# to the preview's redefine, so the flags compose). The `~INPUT_*~` glyph rendering still needs
-# hardware verification on this firmware.
-ifeq ($(GTAV_MENU_ENABLE_BUTTON_GLYPHS),1)
-FEATURE_MENU_CFLAGS += -DGTAV_MENU_ENABLE_BUTTON_GLYPHS=1
 endif
 
 # Native instructional-button bar: GTA's own "instructional_buttons" Scaleform (bare default OFF).
@@ -230,10 +167,9 @@ PAD_INPUT_LDLIBS :=
 endif
 
 FEATURE_MENU_FRAME_HOOK_PLAYERPED_ELF := $(BUILD_PROFILE_DIR)/gtav-menu-feature-menu.elf
-FEATURE_MENU_TARGET_CFLAGS := $(shell $(PYTHON) tools/feature_menu_target_cflags.py \
-	--target $(GTAV_TARGET) \
-	$(if $(filter 1,$(GTAV_MENU_ENABLE_VEHICLE_PREVIEW)),--include-preview) \
-	$(if $(filter 1,$(GTAV_MENU_ENABLE_BUTTON_GLYPHS)),--include-glyphs))
+# The worker's per-target flags (tools/feature_menu_target_cflags.py, through the target fragment):
+# the preview build also bakes the DRAW_SPRITE handler.
+FEATURE_MENU_TARGET_CFLAGS := $(if $(filter 1,$(GTAV_MENU_ENABLE_VEHICLE_PREVIEW)),$(GTAV_TARGET_FEATURE_CFLAGS_PREVIEW),$(GTAV_TARGET_FEATURE_CFLAGS))
 # Drain spawn jobs only when the frame-hook's context probe confirms a real script-VM
 # thread (capture_probe_context). 1 = gated (entity natives like CREATE_VEHICLE need
 # script context; without this they crash when the hooked native fires from an engine
@@ -270,40 +206,24 @@ COMMON_SRCS := \
 # 1 = no PT_ATTACH and no .text protection change during build detection. See GTAV_LOADER_PROBE_NOSTOP
 # in src/payload_loader/main.c.
 PAYLOAD_LOADER_PROBE_NOSTOP ?= 0
-# Route ALL plain target reads/writes through the debug-memory path (mdbg) instead of ptrace, so an
-# inject stops the game only where it must (remote mmap, remote thread start) instead of ~840 times.
-# Falls back to ptrace (with a log line) if mdbg cannot serve a transfer. See GTAV_PROC_NOSTOP_IO.
+# Live loader contract flags. The SDK backend always uses kernel transfers and
+# refuses target stops; these flags remain required by the loader's lane checks.
 PAYLOAD_LOADER_NOSTOP_IO ?= 0
-# Never let a failed kernel transfer fall back to ptrace: fail the transfer instead. Requires
-# PAYLOAD_LOADER_NOSTOP_IO=1. On a lane that exists to keep the game's streaming I/O intact, the
-# fallback is worse than the failure -- it performs the one stop that jams the ring for good, and
-# inject_write's retries then make it look like a success. See GTAV_PROC_NOSTOP_STRICT.
 PAYLOAD_LOADER_NOSTOP_STRICT ?= 0
 # Read every image/relocation write back and compare it before believing it. The kernel write path
 # reaches RESIDENT pages only and the debug-memory path reports success on memory with no backing,
 # so on the cave lane a write is only believed after a readback. See GTAV_ELF_INJECT_VERIFY_WRITES.
 PAYLOAD_LOADER_VERIFY_WRITES ?= 0
-# Address of the streaming in-flight counter in the target, polled over mdbg immediately before
-# every PT_ATTACH so the loader only ever stops the game while no file read is outstanding.
-# Build-specific: 0x6257d18 on ppsa04264-01.010.002. 0 = no gate (classic behaviour).
-PAYLOAD_LOADER_QUIESCE_ADDR ?= 0
-PAYLOAD_LOADER_QUIESCE_TIMEOUT_MS ?= 15000
-# Ptrace-free bootstrap: install the bounded cave stub, obtain/prefault worker memory from the game
-# thread, map the worker through verified kernel-copy writes, then restore the temporary bytes.
+# Obtain and prefault worker memory on the game thread, then restore the temporary cave bytes.
 # CAVE_ADDR is the target-specific executable tail padding address.
 PAYLOAD_LOADER_CAVE_BOOTSTRAP ?= 0
-PAYLOAD_LOADER_CAVE_ADDR ?= 0
-PAYLOAD_LOADER_CAVE_ALLOC ?= 0x200000
 PAYLOAD_LOADER_CAVE_TIMEOUT_MS ?= 5000
-# The real inject over the ptrace-free route: the bootstrap's memory replaces alloc_exec's remote
-# mmap, and the worker starts its own thread from the frame hook instead of the loader injecting one,
-# so no step of an inject stops the game. Requires PAYLOAD_LOADER_CAVE_BOOTSTRAP=1,
-# PAYLOAD_LOADER_NOSTOP_STRICT=1, PAYLOAD_LOADER_VERIFY_WRITES=1 (all enforced with #error), and a
-# worker built with FRAME_HOOK_SELF_START_WORKER=1.
+# The one inject lane, ptrace-free: the worker is mapped into the bootstrap's memory and starts its
+# own thread from the frame hook, so no step of an inject stops the game. Every injecting build
+# sets it. Requires PAYLOAD_LOADER_CAVE_BOOTSTRAP=1, PAYLOAD_LOADER_NOSTOP_STRICT=1,
+# PAYLOAD_LOADER_VERIFY_WRITES=1 (all enforced with #error), and a worker built with
+# FRAME_HOOK_SELF_START_WORKER=1.
 PAYLOAD_LOADER_CAVE_INJECT ?= 0
-# Explicit legacy allocation/thread-start lane. This is a selected target contract, never a
-# fallback if cave injection fails.
-PAYLOAD_LOADER_CLASSIC_INJECT ?= 0
 # Real menu injection: map the feature-menu ELF into GTA and start its worker.
 PAYLOAD_LOADER_INJECT ?= 0
 # Frame-hook (function-prologue) drain: after inject, the loader reads the patch broker
@@ -350,12 +270,6 @@ PAYLOAD_LOADER_SP_READY_POLL_MAX_USEC ?= 5000000 # gentle backoff cap (usec)
 # stack workers or race stale-lock replacement. Production/menu-ctl requires 1. Value 0 exists only
 # for isolated host/research builds and is unsafe for deployment because remote unmap is unavailable.
 PAYLOAD_LOADER_INJECT_GUARD ?= 1
-# Retired sandbox nullfs route (2026-10-04 teardown failure): removed in cleanup step 4. Refuse the
-# old gate rather than silently building without it; the build stamp keeps loader_custom_mount as
-# constant 0 for one release.
-ifeq ($(PAYLOAD_LOADER_CUSTOM_MOUNT),1)
-$(error PAYLOAD_LOADER_CUSTOM_MOUNT is retired; the sandbox nullfs route failed teardown. Custom assets require game-visible /data)
-endif
 # Target-version guard: before injecting, the loader reads a stable native handler's prologue
 # (GET_FRAME_COUNT -- real game code we never patch) and refuses to inject if it does not match
 # the bytes recorded for PPSA04264 01.010.002, so the pinned native/hook addresses can never be
@@ -378,7 +292,6 @@ ETAHEN_SUPERVISOR_ELF := $(ETAHEN_OUTPUT_DIR)/gtav-menu-etahen-supervisor.elf
 ETAHEN_PLUGIN := $(ETAHEN_OUTPUT_DIR)/$(ETAHEN_PLUGIN_ID).plugin
 # BOOT_POOLS=1 on the command line or in the environment also forces the phase for a target whose
 # manifest has not enabled it yet (hardware gating); the profile table still has to carry its pins.
-BOOT_POOLS ?= 0
 ifeq ($(filter 0 1,$(strip $(BOOT_POOLS))),)
 $(error BOOT_POOLS must be 0 or 1, not '$(BOOT_POOLS)')
 endif
@@ -391,6 +304,8 @@ PAYLOAD_LOADER_SRCS := \
 	src/payload_loader/cave_bootstrap.c \
 	src/common/proc_backend.c \
 	src/common/proc_backend_sdk.c \
+	src/common/locked_game.c \
+	src/common/page_tables.c \
 	src/common/elf_inject.c \
 	src/common/render_phase_discovery.c \
 	src/common/detour.c \

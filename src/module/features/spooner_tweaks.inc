@@ -2,12 +2,14 @@
 //
 // Source fragment of features.cpp, textually included AFTER spawned_entities.inc (the
 // g_spawned_object_* roster + roster_handle_alive) and spawn_entity.inc (run_entity_spawn_job)
-// inside its anonymous namespace -- shares g_n / g_state / the invoke helpers. Not a standalone TU.
+// inside namespace gtavmenu::features -- shares g_n / g_state / the invoke helpers. Not a
+// standalone TU.
 //
 // The spooner can already spawn + interactively move/save/load props; this adds the Menyoo-style
-// entity edits: Duplicate (re-spawn the same model), Attach to the player (held-prop), Detach, and a
-// transparency cycler. Duplicate/Attach/Detach touch entity managers -> game-thread (run_gated_action);
-// the alpha cycler is a modify-existing field store (worker-safe, like SET_ENTITY_VISIBLE).
+// entity edits: Duplicate (re-spawn the same model), Attach to the player (held-prop), Detach, and
+// a transparency cycler. Duplicate/Attach/Detach touch entity managers -> game-thread
+// (run_gated_action); the alpha cycler is a modify-existing field store (worker-safe, like
+// SET_ENTITY_VISIBLE).
 
 // Transparency presets for CYCLE_ENTITY_ALPHA (255 = solid; lower = more see-through).
 static const struct EntityAlphaRow {
@@ -16,8 +18,8 @@ static const struct EntityAlphaRow {
 } kEntityAlphaLevels[] = {{"Solid", 255}, {"75%", 200}, {"50%", 128}, {"25%", 50}, {"Ghost", 20}};
 static uint32_t g_entity_alpha_index = 0;
 
-// The most-recently spawned, still-alive object handle (and its model hash via out_model). Walks the
-// object roster newest-first; roster_handle_alive drops stale handles. 0 = nothing spawned.
+// The most-recently spawned, still-alive object handle (and its model hash via out_model). Walks
+// the object roster newest-first; roster_handle_alive drops stale handles. 0 = nothing spawned.
 static int last_tweak_object(int* out_model) {
   for (int i = g_spawned_object_count - 1; i >= 0; --i) {
     if (roster_handle_alive(g_spawned_object_roster[i])) {
@@ -29,9 +31,9 @@ static int last_tweak_object(int* out_model) {
   return 0;
 }
 
-// Duplicate: spawn another copy of the last object's model at the configured placement (front of the
-// player/camera), reusing the object spawn job. Game-thread (run_entity_spawn_job CREATE_OBJECTs +
-// tracks the copy into the same roster).
+// Duplicate: spawn another copy of the last object's model at the configured placement (front of
+// the player/camera), reusing the object spawn job. Game-thread (run_entity_spawn_job
+// CREATE_OBJECTs + tracks the copy into the same roster).
 static uint32_t duplicate_last_entity() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_DUPLICATE_LAST_ENTITY;
   int model = 0;

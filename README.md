@@ -12,7 +12,7 @@ scenes, and load custom content converted from PC mods. The menu starts hidden; 
 | PS5 | PPSA04264 (US) | 01.011.001 | Supported | Experimental |
 | PS5 | PPSA04264 (US) | 01.010.002 | Supported | Experimental |
 | PS5 | PPSA04263 (EU) | 01.010.002 | Supported | Experimental |
-| PS5 | PPSA04264 (US) | 01.005.000 | Supported | Unavailable |
+| PS5 | PPSA04264 (US) | 01.005.000 | Experimental | Unavailable |
 | PS4 | CUSA00411 (Legacy) | 01.57 | Experimental | Experimental |
 
 Other title IDs and versions are refused before the menu touches the game. You need your own copy
@@ -27,10 +27,17 @@ Each release has these files. Pick **one** PS5 delivery:
 | `GTAVMenu-universal-standalone.zip` | PS5, sent with any payload launcher (no HEN required) |
 | `GTAVMenu-universal-onionhen.zip` | PS5 with OnionHEN v0.0.13 |
 | `GTAVMenu-universal-etahen.zip` | PS5 with etaHEN (2.5B plugin interface) |
-| `GTAVMenu-PS4-CUSA00411-v01.57-plugin.zip` | PS4 with GoldHEN 2.3+ or nexHEN PS4 v1.00 |
+| `GTAVMenu-PS4-plugin.zip` | PS4 with GoldHEN 2.3+ or nexHEN PS4 v1.00: one folder per game version |
+| `release-manifest.json` | The release version, source commit, and every file's size and checksum |
 | `SHA256SUMS` | Checksums of the files above |
 
 Every PS5 package supports all four PS5 builds above and picks the right one automatically.
+
+PS5 firmware up to 13.60 is supported. 14.40 and 14.42 are experimental: the menu has not been tested
+on a console with that firmware, and the game or the console may crash or switch off, so back up your
+saves first. There the console locks the code of official copies: the menu then needs a kstuff that
+offers its remote system call (kstuff-ng or kstuff-lite), and custom packs are off. 14.00 to 14.23 are
+not supported. When the menu cannot load, it says so on screen and leaves the game alone.
 
 ## Install
 
@@ -74,6 +81,8 @@ Then start GTA and load Story Mode. After the **GTAVMenu injected** notification
 | [Pack reference](docs/pack-reference.md) | `pack.cfg` format, host commands, limits and every refusal message |
 | [Building from source](docs/building.md) | Toolchains, builds and packages, injecting from a PC |
 | [Tools](docs/tools.md) | What the scripts in `tools/` do |
+| [Changelog](CHANGELOG.md) | What changed in each release |
+| [Contributing](CONTRIBUTING.md) | Reporting problems and sending changes |
 
 No game files or third-party mod assets are included.
 

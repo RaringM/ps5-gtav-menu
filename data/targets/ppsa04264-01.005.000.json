@@ -21,12 +21,12 @@
   "build": {
     "channel": "primary",
     "toolchain": {
-      "payloadSdk": "0.44",
+      "payloadSdk": "0.50-12-gca939c8",
       "llvmMajor": 20
     },
     "nativeAddresses": {
-      "json": "data/native_targets/crossmap-native-targets.json",
-      "header": "gtavmenu/native_addresses_generated.h",
+      "json": "data/native_targets/crossmap-native-targets-ppsa04264-01.005.000.json",
+      "header": "gtavmenu/native_addresses_ppsa04264-01.005.000_generated.h",
       "sha256": "2868691534fa4c3054d3afe392bf09d17ec2a43a9d0891198bdeb95253bf7606"
     },
     "scriptGlobals": {
@@ -40,7 +40,6 @@
       "toasts": true,
       "vehiclePreview": true,
       "instructionalScaleform": true,
-      "buttonGlyphs": false,
       "scriptGlobals": true,
       "phaseIntercept": true,
       "phaseDrawList": true,
@@ -54,10 +53,23 @@
       "verifyWrites": true,
       "caveBootstrap": true,
       "caveInject": true,
-      "classicInject": false,
       "selfStartWorker": true,
       "installRenderPhase": true
     }
+  },
+  "release": {
+    "order": 0,
+    "selectionTested": false
+  },
+  "runtime": {
+    "productionProfile": "phase-menu",
+    "installHook": true,
+    "dryRun": false,
+    "startsHidden": true,
+    "openChord": "R1 + D-pad Left",
+    "injectionLane": "ptrace-free cave bootstrap",
+    "targetElevation": false,
+    "note": "The hardware-tested production worker uses the target-specific phase callback and game-thread frame hook."
   },
   "loader": {
     "status": "hardware-validated",
@@ -74,11 +86,32 @@
     "brokerPatchLen": 14,
     "brokerStolenLen": 16,
     "brokerExpectedBytesCompact": "554889e55350488b05db808d034889fb",
-    "note": "Single source for the watch/start loader pins. PLAYER_PED_ID resolves ped = *(*(playerPedAnchor)+playerPedOffset); ped != 0 is the player-world/load readiness predicate. versionSignatureAddr/versionSignatureExpectedCompact identify GET_FRAME_COUNT, and frameHookTarget identifies PLAYER_PED_ID (both addresses live in native_addresses_generated.h; guarded by tests). brokerContinuation/brokerPatchLen/brokerStolenLen/brokerExpectedBytesCompact are the loader-owned frame-hook patch contract at frameHookTarget (the 16-byte PLAYER_PED_ID prologue the loader writes the 14-byte jump into; also mirrored by make/targets.mk). The privileged-.text write guard range is liveMapping.text.{liveStart,liveEnd}.",
-    "tlsGameCtxOffset": "0x130",
-    "tlsCtxNativeThreadOffset": "0x188"
+    "note": "Single source for the watch/start loader pins. PLAYER_PED_ID resolves ped = *(*(playerPedAnchor)+playerPedOffset); ped != 0 is the player-world/load readiness predicate. versionSignatureAddr/versionSignatureExpectedCompact identify GET_FRAME_COUNT, and frameHookTarget identifies PLAYER_PED_ID (both addresses live in native_addresses_ppsa04264-01.005.000_generated.h; guarded by tests). brokerContinuation/brokerPatchLen/brokerStolenLen/brokerExpectedBytesCompact are the loader-owned frame-hook patch contract at frameHookTarget (the 16-byte PLAYER_PED_ID prologue the loader writes the 14-byte jump into; also mirrored by make/targets.mk). The privileged-.text write guard range is liveMapping.text.{liveStart,liveEnd}.",
+    "scriptRun": {
+      "vtable": "0x3c2d750",
+      "entries": [
+        "0x19cd380",
+        "0x19cd390",
+        "0x19cd3d0",
+        "0x312d650",
+        "0x19cd400"
+      ],
+      "baseVtable": "0x3d07670",
+      "baseEntries": [
+        "0x312d610",
+        "0x312d620",
+        "0x31324b0",
+        "0x312d650",
+        "0x312fe80"
+      ],
+      "threadStateOffset": "0x10",
+      "threadHandlerOffset": "0x188",
+      "note": "First five entries of the GtaThread and scrThread vtables; entry 3 is scrThread::Run. Used only when firmware locks the game's code. Derived offline, not hardware-validated."
+    },
+    "tlsGameCtxOffset": "0x130"
   },
   "renderPhase": {
+    "status": "hardware-validated",
     "root": "0x3ef4880",
     "leafVtable": "0x3d10e38",
     "groupVtable": "0x3d10e60",
@@ -122,5 +155,65 @@
       "fileOffsetStart": "0x4000",
       "addressFormula": "live = 0x400000 + elfVaddr"
     }
-  }
+  },
+  "nativeBridge": {
+    "status": "hardware_validated_for_production_profile",
+    "abiVersion": 1,
+    "addressAcceptanceSemantics": "exact_target_and_hardware_validation",
+    "runtimeInvocationValidated": true,
+    "authorizedForInjection": true,
+    "addresses": {
+      "getFrameCount": "0x1810870",
+      "isControlPressed": "0x18b4320",
+      "isControlJustPressed": "0x18b4860",
+      "drawRect": "0x17d8970",
+      "beginTextCommandDisplayText": "0x17f56f0",
+      "addTextComponentSubstringPlayerName": "0x17f6c80",
+      "endTextCommandDisplayText": "0x17f5750",
+      "setTextScale": "0x17f8e00",
+      "setTextColour": "0x17f8e20",
+      "setTextFont": "0x17f8ee0",
+      "setTextCentre": "0x17f8e50",
+      "setTextWrap": "0x17f8ea0",
+      "setTextJustification": "0x17f8e90",
+      "setTextDropShadow": "0x17f8ef0",
+      "setTextDropshadow": "0x17f8ef0",
+      "setTextOutline": "0x17f8f10",
+      "isDisabledControlPressed": "0x18b56d0",
+      "isDisabledControlJustPressed": "0x18b5b50",
+      "isDisabledControlJustReleased": "0x18b5e40",
+      "disableControlAction": "0x18b77d0",
+      "setInputExclusive": "0x18b7660",
+      "getGameTimer": "0x1810840",
+      "drawSprite": "0x17d8ce0",
+      "hasStreamedTextureDictLoaded": "0x17d87d0",
+      "requestStreamedTextureDict": "0x17d8620",
+      "playerId": "0x18f7150",
+      "playerPedId": "0x18f7170",
+      "setPlayerInvincible": "0x18f76f0",
+      "setEntityInvincible": "0x17c8f20",
+      "setEntityHealth": "0x17c8c60",
+      "setPedArmour": "0x18c71a0",
+      "setPlayerWantedLevel": "0x18f3ec0",
+      "setPlayerWantedLevelNow": "0x18f4100"
+    },
+    "notes": [
+      "Addresses are specific to normalized ELF SHA-256 e3e09caf8bca03fb466c32c626f69d6f608215eab0b8b93fdca8330a7cfb90b1 and must be re-derived for any other build.",
+      "Each address is the handler build.nativeAddresses resolves for that native, the value the generated header compiles in; setTextDropshadow repeats setTextDropShadow.",
+      "The status follows this manifest's validation block: the owner's hardware acceptance of this exact build."
+    ]
+  },
+  "validation": {
+    "status": "hardware-accepted",
+    "deliveries": [
+      "standalone loader"
+    ],
+    "summary": "The project owner confirms PPSA04264 01.005.000 completed target-specific hardware testing with its exact executable and runtime pins.",
+    "limitations": "Acceptance applies to the tested target profile. Rebuilt delivery artifacts still require their normal release verification."
+  },
+  "notes": [
+    "This public manifest is the runtime target contract for PPSA04264 01.005.000.",
+    "All addresses are specific to the normalized ELF SHA-256 recorded in binaryIdentity and must be re-derived for another build.",
+    "Production injection is ptrace-free and performs no permanent target credential or root elevation."
+  ]
 }

@@ -62,6 +62,7 @@ from gtavmenu_tools.asset_textures import (  # noqa: E402
     ResourceView,
     linear_mip_sizes,
 )
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
 
 LEGACY_VERSIONS = {".ytd": 13, ".ydr": 165, ".ydd": 165, ".yft": 162, ".ybn": 43}
@@ -372,6 +373,7 @@ def _detect_paths(paths: list[Path]) -> list[tuple[Path, str]]:
     return rows
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)

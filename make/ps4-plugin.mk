@@ -94,7 +94,7 @@ PS4_PLATFORM_CXX := bridge
 PS4_MODULE_C := menu_draw_list native_job_queue pad_input feature_catalog menu_controller \
 	command_mailbox $(PS4_FEATURE_MODULE_C)
 PS4_COMMON_C := scene_map strutil localization rootdir $(PS4_FEATURE_COMMON_C)
-PS4_MODULE_CXX := native_bridge features
+PS4_MODULE_CXX := native_bridge native_bridge_render native_bridge_settings features custom_packs
 PS4_SHARED_OBJECTS := $(addprefix $(PS4_OBJ_DIR)/ps4/,$(addsuffix .o,$(PS4_PLATFORM_C) $(PS4_PLATFORM_CXX))) \
 	$(addprefix $(PS4_OBJ_DIR)/module/,$(addsuffix .o,$(PS4_MODULE_C))) \
 	$(addprefix $(PS4_OBJ_DIR)/common/,$(addsuffix .o,$(PS4_COMMON_C))) \
@@ -113,7 +113,15 @@ PS4_PLUGIN_OBJECTS := $(filter-out $(PS4_PLUGIN_OBJ_DIR)/common/sha256.o,\
 PS4_GENERATED_HEADERS := $(PS4_HEADER) $(PS4_CAPABILITY_HEADER) $(PS4_FEATURE_HEADER) \
 	$(PS4_SCRIPT_GLOBALS_HEADER) $(PS4_CUSTOM_LANE_HEADER) $(PS4_PLUGIN_HEADER) $(PS4_BOOT_POOL_DATA_HEADER)
 
-.PHONY: FORCE ps4-plugin ps4-plugin-package ps4-plugin-release
+.PHONY: FORCE ps4-plugin ps4-plugin-package ps4-plugin-release ps4-plugin-release-all
+
+help::
+	@echo ""
+	@echo "PS4 (GTAV_PS4_TARGET=<data/targets/ps4 stem>, default cusa00411-01.57; needs OO_PS4_TOOLCHAIN):"
+	@echo "  make ps4-plugin             Build the PS4 plugin PRX"
+	@echo "  make ps4-plugin-package     Build and stage the PS4 plugin package"
+	@echo "  make ps4-plugin-release     Build and stage the release PS4 plugin (full boot pools)"
+	@echo "  make ps4-plugin-release-all The release PS4 plugin of every shipped target"
 FORCE:
 
 ps4-plugin: $(PS4_PLUGIN_PRX)
@@ -128,6 +136,11 @@ ps4-plugin-package: ps4-plugin
 # The release package: boot pools in the full mode, whatever PS4_BOOT_POOLS_MODE says.
 ps4-plugin-release:
 	$(MAKE) PS4_BOOT_POOLS_MODE=full ps4-plugin-package
+
+# The release package of every target a release ships (data/targets/ps4/*.json with a release block).
+ps4-plugin-release-all:
+	@targets="$$(python3 -I tools/ps4_build.py --list-targets shipped)" || exit 1; \
+	for target in $$targets; do $(MAKE) GTAV_PS4_TARGET=$$target ps4-plugin-release || exit 1; done
 
 $(PS4_PLUGIN_FLAGS_FILE): FORCE | $(PS4_PLUGIN_OBJ_DIR)
 	@test -n "$(OO_PS4_TOOLCHAIN)" && test -f "$(OO_PS4_TOOLCHAIN)/link.x" || { \

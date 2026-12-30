@@ -16,9 +16,8 @@
 #define GTAV_RENDER_PHASE_TARGET_VALID GTAV_RENDER_CYCLE_TARGET_010
 #endif
 
-#if GTAV_RENDER_PHASE_INTERCEPT && (!GTAV_RENDER_PHASE_TARGET_VALID || \
-                                    (!GTAV_RENDER_DIAG_ISOLATED && !GTAV_MENU_PHASE_DRAW_LIST))
-#error "Phase interception requires a pinned target and isolated diagnostics or its phase draw list"
+#if GTAV_RENDER_PHASE_INTERCEPT && (!GTAV_RENDER_PHASE_TARGET_VALID || !GTAV_MENU_PHASE_DRAW_LIST)
+#error "Phase interception requires a pinned target and its phase draw list"
 #endif
 
 #if GTAV_RENDER_PHASE_INTERCEPT

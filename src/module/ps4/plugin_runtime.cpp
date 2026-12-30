@@ -289,7 +289,11 @@ void publish_control(GtavPs4PluginRuntime* runtime, uint64_t thunk) {
   // The game thread swaps the pad slot to the gateway trampoline, never to PRX code directly.
   runtime->pad_entry = runtime->gateway + GTAV_PS4_PLUGIN_PAD_TRAMPOLINE_OFFSET;
   gtav_ps4_pad_hook_set_entry(runtime->pad_entry);
+#if defined(GTAV_PS4_BRINGUP_MODE) && GTAV_PS4_BRINGUP_MODE != 0
+  uint32_t flags = GTAV_PS4_HOST_HOOK_ENABLED;
+#else
   uint32_t flags = GTAV_PS4_HOST_UI_ALLOWED | GTAV_PS4_HOST_HOOK_ENABLED;
+#endif
   if (runtime->reset_features) flags |= GTAV_PS4_HOST_RESET_FEATURES;
   __atomic_store_n(&gtav_ps4_control.host_flags, flags, __ATOMIC_RELEASE);
   __atomic_store_n(&gtav_ps4_control.state, GTAV_PS4_STATE_RUNNING, __ATOMIC_RELEASE);
@@ -483,7 +487,7 @@ int restore_hook(GtavPs4PluginRuntime* runtime) {
 
 // Data only: the trampoline's target becomes the verified libScePad entry, so a caller that already
 // loaded the slot, or a slot that cannot be put back, reaches the original instead of the PRX hook.
-int neutralize_pad_trampoline(GtavPs4PluginRuntime* runtime) {
+[[maybe_unused]] int neutralize_pad_trampoline(GtavPs4PluginRuntime* runtime) {
   if (!runtime->gateway_mapped || !runtime->pad_entry || !runtime->pad_original ||
       runtime->pad_neutral) {
     return 0;
@@ -502,7 +506,7 @@ int neutralize_pad_trampoline(GtavPs4PluginRuntime* runtime) {
 
 // The import slot back from the gateway trampoline to the original libScePad entry, when it holds
 // the trampoline. 0 = the slot is not ours (or is back), or an error.
-int put_pad_slot_back(GtavPs4PluginRuntime* runtime, uint64_t current) {
+[[maybe_unused]] int put_pad_slot_back(GtavPs4PluginRuntime* runtime, uint64_t current) {
   if (current != runtime->pad_entry) return 0;
   if (!runtime->pad_original) return GTAV_PS4_PLUGIN_ERROR_PAD_CHANGED;
   uint64_t seen = 0;
@@ -803,6 +807,21 @@ int gtav_ps4_plugin_runtime_activated(GtavPs4PluginRuntime* runtime) {
       (worker & GTAV_PS4_WORKER_SHUTDOWN_DONE) == 0) {
     return GTAV_PS4_PLUGIN_ERROR_ACTIVATION;
   }
+#if defined(GTAV_PS4_BRINGUP_MODE) && GTAV_PS4_BRINGUP_MODE != 0
+  if (gtav_ps4_control.last_error || !gtav_ps4_control.captured_ped ||
+      gtav_ps4_control.game_frames <= runtime->activation_frame)
+    return 0;
+#if GTAV_PS4_BRINGUP_MODE == 4
+  return gtav_ps4_control.native_ready == GTAV_PS4_NATIVE_GETTERS &&
+         gtav_ps4_control.diag_frames != 0;
+#elif GTAV_PS4_BRINGUP_MODE == 3
+  return gtav_ps4_control.native_ready == GTAV_PS4_NATIVE_GETTERS && gtav_ps4_pad_hook_live();
+#elif GTAV_PS4_BRINGUP_MODE == 2
+  return gtav_ps4_control.native_ready == GTAV_PS4_NATIVE_GETTERS;
+#else
+  return gtav_ps4_control.native_ready == 0;
+#endif
+#else
   if (gtav_ps4_control.native_ready != GTAV_PS4_NATIVE_ALL || !gtav_ps4_control.captured_ped ||
       gtav_ps4_control.getter_frame != gtav_ps4_control.direct_frame ||
       gtav_ps4_control.getter_timer != gtav_ps4_control.direct_timer) {
@@ -810,6 +829,7 @@ int gtav_ps4_plugin_runtime_activated(GtavPs4PluginRuntime* runtime) {
   }
   return gtav_ps4_control.game_frames > runtime->activation_frame + 1 &&
          gtav_ps4_control.draw_lists != 0;
+#endif
 }
 
 uint64_t gtav_ps4_plugin_runtime_hooked_frames(const GtavPs4PluginRuntime* runtime) {

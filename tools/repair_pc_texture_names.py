@@ -38,9 +38,12 @@ if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
 
 from gtavmenu_tools.asset_formats import Limits, decode_resource  # noqa: E402
 from gtavmenu_tools.asset_textures import SYSTEM_BASE, inspect_legacy_dictionary  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.vehicle_repair_inputs import (  # noqa: E402
     FixtureError,
+    RepairError,
     copy_fixture,
     resource_path,
     validate_fixture,
@@ -57,7 +60,7 @@ def fixed(name: str) -> str:
     if new.startswith("_"):
         new = "t" + new[1:]
     if not IDENTIFIER.fullmatch(new):
-        raise SystemExit(f"texture name {name!r} does not become an identifier ({new!r})")
+        raise RepairError(f"texture name {name!r} does not become an identifier ({new!r})")
     return new
 
 
@@ -77,7 +80,7 @@ def rename_dictionary(payload: bytearray, header: dict) -> list[dict]:
         new = fixed(row["name"])
         at, name = string_at(payload, struct.unpack_from("<Q", payload, row["systemOffset"] + NAME_POINTER)[0])
         if name != row["name"]:
-            raise SystemExit(f"{row['name']}: name string differs from the dictionary row")
+            raise RepairError(f"{row['name']}: name string differs from the dictionary row")
         payload[at : at + len(new)] = new.encode("ascii")
         renames.append({"texture": row["name"], "name": new, "nameHash": f"0x{joaat(new.lower()):08x}"})
     if not renames:
@@ -91,13 +94,13 @@ def rename_dictionary(payload: bytearray, header: dict) -> list[dict]:
         _, name = string_at(payload, struct.unpack_from("<Q", payload, pointer - SYSTEM_BASE + NAME_POINTER)[0])
         entries.append((joaat(name.lower()), pointer))
     if len({key for key, _ in entries}) != count:
-        raise SystemExit("a renamed texture collides with another texture of its dictionary")
+        raise RepairError("a renamed texture collides with another texture of its dictionary")
     for index, (key, pointer) in enumerate(sorted(entries)):
         struct.pack_into("<I", payload, hp + 4 * index, key)
         struct.pack_into("<Q", payload, tp + 8 * index, pointer)
     for row in inspect_legacy_dictionary(bytes(payload), header, Limits())["textures"]:
         if not IDENTIFIER.fullmatch(row["name"]):
-            raise SystemExit(f"{row['name']}: still not an identifier after the rename")
+            raise RepairError(f"{row['name']}: still not an identifier after the rename")
     return renames
 
 
@@ -117,6 +120,7 @@ def rename_references(payload: bytearray, offsets: set[int], names: set[str]) ->
     return renames
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -173,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         "materialReportSha256": hashlib.sha256(args.material_report.read_bytes()).hexdigest(),
         "resources": records,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "resources": [(r["member"], len(r["renames"])) for r in records]}))
     return 0
 

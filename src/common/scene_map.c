@@ -1,21 +1,9 @@
 #include "gtavmenu/scene_map.h"
 
+#include "gtavmenu/joaat.h"
+
 #include <stdio.h>
 #include <string.h>
-
-uint32_t gtav_scene_map_joaat(const char* text) {
-  uint32_t hash = 0;
-  for (const char* p = text; p && *p; ++p) {
-    const char c = *p >= 'A' && *p <= 'Z' ? (char)(*p - 'A' + 'a') : *p;
-    hash += (uint8_t)c;
-    hash += hash << 10;
-    hash ^= hash >> 6;
-  }
-  hash += hash << 3;
-  hash ^= hash >> 11;
-  hash += hash << 15;
-  return hash;
-}
 
 void gtav_scene_map_init(GtavSceneMap* map) {
   if (map) memset(map, 0, sizeof(*map));
@@ -84,7 +72,7 @@ static int scene_pack_tail(GtavSceneMap* map, const char* tail, uint32_t model) 
   const char* name = comma + 1;
   const size_t name_length = strlen(name);
   if (!scene_id_valid(id, id_length) || !scene_name_valid(name, name_length) ||
-      gtav_scene_map_joaat(name) != model)
+      gtav_joaat(name) != model)
     return -1;
   int pack = 0;
   while (pack < map->pack_count && (strlen(map->pack_ids[pack]) != id_length ||
@@ -148,7 +136,7 @@ int gtav_scene_map_format_row(char* out, size_t size, const GtavSceneMapEntry* e
   const int has_name = name && *name;
   if (has_pack != has_name) return -1;
   if (has_pack && (!scene_id_valid(pack_id, strlen(pack_id)) ||
-                   !scene_name_valid(name, strlen(name)) || gtav_scene_map_joaat(name) != e->model))
+                   !scene_name_valid(name, strlen(name)) || gtav_joaat(name) != e->model))
     return -1;
   const int n = snprintf(out, size, "%d,0x%08X,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%u%s%s%s%s\n",
                          (int)e->kind, (unsigned)e->model, e->x, e->y, e->z, e->rx, e->ry, e->rz,
@@ -156,4 +144,16 @@ int gtav_scene_map_format_row(char* out, size_t size, const GtavSceneMapEntry* e
                          has_pack ? "," : "", has_pack ? name : "");
   if (n < 0 || (size_t)n >= size) return -1;
   return n;
+}
+
+int gtav_scene_map_pack_count(const char* const* pack_ids, int count) {
+  int packs = 0;
+  for (int i = 0; pack_ids && i < count; ++i) {
+    if (!pack_ids[i] || !pack_ids[i][0]) continue;
+    int seen = 0;
+    for (int j = 0; j < i && !seen; ++j)
+      seen = pack_ids[j] && strcmp(pack_ids[j], pack_ids[i]) == 0;
+    if (!seen) ++packs;
+  }
+  return packs;
 }

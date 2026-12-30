@@ -51,7 +51,7 @@ import mmap
 import re
 import struct
 import sys
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +63,7 @@ import convert_pc_drawable as drawable  # noqa: E402
 import convert_pc_ytd_writer  # noqa: E402
 import make_mlo_ptyp  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, read_rpf_member, rpf_header, rpf_members  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
 from gtavmenu_tools.ymap import MOD_LIMITS, label_name  # noqa: E402
 
@@ -313,7 +314,8 @@ def pack_archetypes(typ_name: str, rows: list[tuple[str, dict]], members: dict[s
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
+    """The command line: the mod, the archetypes to convert, the retail templates and the texture options."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mod", type=Path, help="the mod's PC archive (dlc.rpf) or unpacked folder")
     parser.add_argument("--report", type=Path, help="tools/convert_ymap.py report.json: its custom archetypes")
@@ -322,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shader-template", type=Path, action="append", default=[], help="retail shader carriers")
     parser.add_argument("--typ-template", type=Path, required=True, help="retail .ptyp for the meta schema")
     parser.add_argument("--typ-name", required=True, help="name of the pack typ (member <name>.ptyp)")
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", "--output", type=Path, required=True)
     parser.add_argument(
         "--reference-dir", type=Path, help="accepted and not read (the layouts come from data/drawable_contracts)"
     )
@@ -353,7 +355,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar="HASH=NAME",
         help="name an unresolved textureDictionary hash (read NAME.ytd, write NAME.ptd; repeatable)",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _check_arguments(args: argparse.Namespace) -> tuple[dict[int, str], list[str]]:
+    """Refuse bad --txd-alias, --typ-name, a used --out or no archetype; return the aliases and wanted names."""
     try:
         aliases = parse_txd_aliases(args.txd_alias)
     except ValueError as error:
@@ -364,11 +370,43 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"refusing to write into the non-empty {args.out}")
     wanted = [a.lower() for a in args.archetype]
     if args.report:
-        report_in = json.loads(args.report.read_text(encoding="utf-8"))
-        wanted += [row["archetype"] for row in report_in.get("classification", {}).get("custom", [])]
+        try:
+            report_in = json.loads(args.report.read_text(encoding="utf-8"))
+            wanted += [row["archetype"] for row in report_in.get("classification", {}).get("custom", [])]
+        except (OSError, UnicodeError, ValueError, AttributeError, KeyError, TypeError) as error:
+            raise SystemExit(
+                f"convert_pc_map_models: --report {args.report}: not a convert_ymap.py report ({error})"
+            ) from None
     wanted = list(dict.fromkeys(w for w in wanted if _NAME.fullmatch(w)))
     if not wanted:
         raise SystemExit("no archetype to convert (--report / --archetype)")
+    return aliases, wanted
+
+
+@dataclass
+class _ModelsRun:
+    """What the steps share: the mod's members and names, the templates, and what each step converted or refused."""
+
+    members: dict[str, bytes]
+    notes: list[str]
+    names: dict[int, str]
+    aliases: dict[int, str]
+    plan: list
+    refused: list[dict]
+    c: dict
+    template: object
+    shader_templates: list
+    converted: list = field(default_factory=list)
+    groups: dict = field(default_factory=dict)
+    fitted: list = field(default_factory=list)
+    dictionaries: dict = field(default_factory=dict)
+    ptd_members: dict = field(default_factory=dict)
+    failed: set = field(default_factory=set)
+    txd_of: dict = field(default_factory=dict)
+
+
+def _read_mod(args: argparse.Namespace, aliases: dict[int, str], wanted: list[str]) -> _ModelsRun:
+    """Read the mod's members and typs, plan the archetypes and load the drawable templates."""
     try:
         if args.mod.is_dir():
             members, notes = folder_members(args.mod)
@@ -384,12 +422,16 @@ def main(argv: list[str] | None = None) -> int:
         shader_templates = [drawable.Template(p.read_bytes(), c, p.name) for p in args.shader_template]
     except (AssetError, make_mlo_ptyp.SpecError, OSError, ValueError, KeyError, struct.error) as error:
         raise SystemExit(f"convert_pc_map_models: {error}") from None
+    return _ModelsRun(members, notes, names, aliases, plan, refused, c, template, shader_templates)
 
-    def txd_name(row: dict) -> str:
-        return texture_dictionary_name(row, names, aliases)
 
+def _convert_drawables(args: argparse.Namespace, run: _ModelsRun) -> None:
+    """Convert each planned archetype's .ydr, write it with its report and group it by texture dictionary."""
+    members, names, aliases, c = run.members, run.names, run.aliases, run.c
+    template, shader_templates, refused = run.template, run.shader_templates, run.refused
+    converted, groups, fitted = run.converted, run.groups, run.fitted
+    plan = run.plan
     args.out.mkdir(parents=True, exist_ok=True)
-    converted, groups, fitted = [], {}, []
     for name, typ_key, row in plan:
         try:
             keep = not args.no_lights and (not args.lights_only or name in {a.lower() for a in args.lights_only})
@@ -408,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         embedded = report.pop("_embedded", [])
         drawable.write_new(args.out / f"{name}.pdr", blob)
         drawable.write_new(args.out / f"{name}.pdr.report.json", drawable.canonical(report))
-        txd = txd_name(row)
+        txd = texture_dictionary_name(row, names, aliases)
         group = groups.setdefault(txd, {"links": [], "embedded": [], "archetypes": []})
         group["links"].append(report["textureLinks"])
         group["embedded"].append(embedded)
@@ -426,10 +468,14 @@ def main(argv: list[str] | None = None) -> int:
             f"lights={report['lights']['count'] if 'lights' in report else 0} dropped={report['dropped'] or '-'}"
         )
 
+
+def _write_dictionaries(args: argparse.Namespace, run: _ModelsRun) -> None:
+    """Write one .ptd per texture dictionary group (split when too large); refuse the archetypes of a failed one."""
+    members, names, aliases, groups, refused = run.members, run.names, run.aliases, run.groups, run.refused
+    dictionaries, ptd_members, failed, txd_of = run.dictionaries, run.ptd_members, run.failed, run.txd_of
     renames = dict(item.lower().split("=", 1) for item in args.rename_txd if "=" in item)
     if len(renames) != len(args.rename_txd) or not all(map(_NAME.fullmatch, [*renames, *renames.values()])):
         raise SystemExit("convert_pc_map_models: --rename-txd takes OLD=NEW texture dictionary names")
-    dictionaries, ptd_members, failed, txd_of = {}, {}, set(), {}
     taken = {k.rsplit(".", 1)[0] for k in members} | set(groups)
     cap = convert_pc_ytd_writer.MAX_DICTIONARY_TEXTURES
     # An alias of a dictionary whose own name is not a usable member name (Map Builder: `<model>+hidr`) still
@@ -462,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.max_texture_size,
                     only_linked=True,
                 )
-            except (AssetError, SystemExit, ValueError, KeyError) as error:
+            except (AssetError, convert_pc_ytd_writer.YtdWriterError, ValueError, KeyError) as error:
                 refused += [{"archetype": a, "reason": f"textures ({part}): {error}"} for a in archetypes]
                 failed.update(archetypes)
                 continue
@@ -477,6 +523,10 @@ def main(argv: list[str] | None = None) -> int:
             txd_of.update(dict.fromkeys(archetypes, part))
             print(f"ptd {part}: {len(ptd)} B textures={len(info['textures'])} neutral={len(info['neutralTextures'])}")
 
+
+def _kept_models(args: argparse.Namespace, run: _ModelsRun) -> list:
+    """The converted archetypes whose textures were written; delete the others' files, refuse when none is left."""
+    converted, failed, txd_of = run.converted, run.failed, run.txd_of
     kept = [(name, typ_row(row, txd_of[name]), report) for name, _typ, row, report in converted if name not in failed]
     for name, _typ, _row, _report in converted:
         if name in failed:
@@ -484,6 +534,12 @@ def main(argv: list[str] | None = None) -> int:
             (args.out / f"{name}.pdr.report.json").unlink()
     if not kept:
         raise SystemExit("convert_pc_map_models: nothing converted")
+    return kept
+
+
+def _write_typ(args: argparse.Namespace, run: _ModelsRun, kept: list) -> tuple[bytes, list[dict], list[str]]:
+    """Write the pack typ, its spec and the pack-archetypes table; return the typ and the collision and box notes."""
+    ptd_members = run.ptd_members
     spec, collision, reordered = pack_typ_spec(args.typ_name, [row for _n, row, _r in kept])
     try:
         typ = make_mlo_ptyp.build(spec, args.typ_template.read_bytes())
@@ -495,6 +551,14 @@ def main(argv: list[str] | None = None) -> int:
     files[f"{args.typ_name}.ptyp"] = f"{args.typ_name}.ptyp"
     table = pack_archetypes(args.typ_name, [(name, row) for name, row, _r in kept], files)
     drawable.write_new(args.out / "pack-archetypes.json", (json.dumps(table, indent=1) + "\n").encode())
+    return typ, collision, reordered
+
+
+def _write_summary(args, run: _ModelsRun, kept: list, typ: bytes, notes_in: tuple[list[dict], list[str]]) -> None:
+    """Write models-report.json and print the result and every refusal."""
+    members, refused, dictionaries, fitted, txd_of = run.members, run.refused, run.dictionaries, run.fitted, run.txd_of
+    aliases, notes = run.aliases, run.notes
+    collision, reordered = notes_in
     summary = {
         "kind": "gtavmenu-pc-map-models",
         "typ": {"name": args.typ_name, "archetypes": len(kept), "bytes": len(typ)},
@@ -546,6 +610,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     for row in refused:
         print(f"refused: {row['archetype']}: {row['reason']}")
+
+
+@exit_on_tool_error
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    aliases, wanted = _check_arguments(args)
+    run = _read_mod(args, aliases, wanted)
+    _convert_drawables(args, run)
+    _write_dictionaries(args, run)
+    kept = _kept_models(args, run)
+    typ, collision, reordered = _write_typ(args, run, kept)
+    _write_summary(args, run, kept, typ, (collision, reordered))
     return 0
 
 

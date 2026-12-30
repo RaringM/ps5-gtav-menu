@@ -61,9 +61,6 @@ typedef struct {
 extern "C" {
 #endif
 
-// Lowercase joaat (the engine's model name hash).
-uint32_t gtav_scene_map_joaat(const char* text);
-
 void gtav_scene_map_init(GtavSceneMap* map);
 
 // Read one line (NUL-terminated; a trailing CR/LF and surrounding blanks are ignored). Returns 0
@@ -80,6 +77,10 @@ int gtav_scene_map_entry_valid(const GtavSceneMapEntry* entry, int mode);
 // is invalid or the row does not fit `size`.
 int gtav_scene_map_format_row(char* out, size_t size, const GtavSceneMapEntry* entry,
                               const char* pack_id, const char* name);
+
+// How many distinct packs `count` rows name. `pack_ids[i]` is row i's pack id, or null or empty for
+// a stock model. Save Map refuses a scene whose rows name more than GTAV_SCENE_MAP_PACK_MAX.
+int gtav_scene_map_pack_count(const char* const* pack_ids, int count);
 
 #ifdef __cplusplus
 }

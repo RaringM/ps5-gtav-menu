@@ -8,6 +8,13 @@ UNIVERSAL_BOOT_POOLS ?= 1
 ifeq ($(filter 0 1,$(strip $(UNIVERSAL_BOOT_POOLS))),)
 $(error UNIVERSAL_BOOT_POOLS must be 0 or 1, not '$(UNIVERSAL_BOOT_POOLS)')
 endif
+# 1 builds a diagnostic loader that treats the game's code as locked on any firmware, so the locked-code
+# lane (src/payload_loader/locked.inc) can run on a console that does not lock it. It needs kstuff's
+# remote system call and cannot be packaged.
+UNIVERSAL_PRETEND_LOCKED ?= 0
+ifeq ($(filter 0 1,$(strip $(UNIVERSAL_PRETEND_LOCKED))),)
+$(error UNIVERSAL_PRETEND_LOCKED must be 0 or 1, not '$(UNIVERSAL_PRETEND_LOCKED)')
+endif
 UNIVERSAL_DIR := $(BUILD_DIR)/universal/production
 UNIVERSAL_DELIVERY_DIR := $(UNIVERSAL_DIR)/$(GTAV_DELIVERY)
 UNIVERSAL_PACKAGE_DIR ?= build/pkg/universal
@@ -20,13 +27,14 @@ UNIVERSAL_RUNTIME := $(UNIVERSAL_DELIVERY_DIR)/$(if $(filter standalone,$(GTAV_D
 universal: | require-ps5-sdk
 	$(PYTHON) tools/build_universal.py --sdk "$(PS5_PAYLOAD_SDK)" --build-dir "$(BUILD_DIR)" \
 		--deliveries $(UNIVERSAL_DELIVERIES) --onion-version $(ONIONHEN_PLUGIN_VERSION) \
-		--eta-version $(ETAHEN_PLUGIN_VERSION) --boot-pools $(UNIVERSAL_BOOT_POOLS)
+		--eta-version $(ETAHEN_PLUGIN_VERSION) --boot-pools $(UNIVERSAL_BOOT_POOLS) \
+		--pretend-locked $(UNIVERSAL_PRETEND_LOCKED)
 
 package-universal: | require-ps5-sdk
 	$(PYTHON) tools/build_universal.py --sdk "$(PS5_PAYLOAD_SDK)" --build-dir "$(BUILD_DIR)" \
 		--deliveries $(UNIVERSAL_DELIVERIES) --onion-version $(ONIONHEN_PLUGIN_VERSION) \
 		--eta-version $(ETAHEN_PLUGIN_VERSION) --boot-pools $(UNIVERSAL_BOOT_POOLS) \
-		--package --package-dir "$(UNIVERSAL_PACKAGE_DIR)"
+		--pretend-locked $(UNIVERSAL_PRETEND_LOCKED) --package --package-dir "$(UNIVERSAL_PACKAGE_DIR)"
 
 # Only common safety/lifecycle gates are compile-time settings. Every live target
 # address, render contract and custom-pack capability comes from loader_profiles.h.
@@ -34,7 +42,7 @@ UNIVERSAL_CFLAGS := $(CFLAGS) $(LOADER_VERSION_CFLAGS) -I$(UNIVERSAL_DIR) -I$(UN
 	-DGTAV_LOADER_UNIVERSAL=1 -DGTAV_LOADER_PROBE_NOSTOP=1 \
 	-DGTAV_PROC_NOSTOP_IO=1 -DGTAV_PROC_NOSTOP_STRICT=1 \
 	-DGTAV_ELF_INJECT_VERIFY_WRITES=1 -DGTAV_SDK_HAS_PROC_COPYIO=$(GTAV_SDK_HAS_PROC_COPYIO) \
-	-DGTAV_LOADER_CAVE_BOOTSTRAP=1 -DGTAV_LOADER_CAVE_INJECT=1 -DGTAV_LOADER_CLASSIC_INJECT=0 \
+	-DGTAV_LOADER_CAVE_BOOTSTRAP=1 -DGTAV_LOADER_CAVE_INJECT=1 \
 	-DGTAV_LOADER_CAVE_TIMEOUT_MS=$(PAYLOAD_LOADER_CAVE_TIMEOUT_MS) \
 	-DGTAV_MENU_PAYLOAD_INJECT=1 -DGTAV_MENU_INSTALL_PATCH_BROKER=1 \
 	-DGTAV_LOADER_INSTALL_RENDER_PHASE=1 -DGTAV_PAYLOAD_WAIT_FOR_GAME=1 \
@@ -51,7 +59,8 @@ UNIVERSAL_CFLAGS := $(CFLAGS) $(LOADER_VERSION_CFLAGS) -I$(UNIVERSAL_DIR) -I$(UN
 	-DGTAV_PAYLOAD_SP_READY_POLL_MAX_USEC=$(PAYLOAD_LOADER_SP_READY_POLL_MAX_USEC) \
 	-DGTAV_PAYLOAD_INJECT_GUARD=1 \
 	-DGTAV_LOADER_VERIFY_VERSION=1 -DGTAV_MENU_EMBEDDED_WORKER=1 \
-	-DGTAV_PAYLOAD_BOOT_POOLS=$(UNIVERSAL_BOOT_POOLS) -DGTAV_PAYLOAD_BOOT_POOLS_FORCE=0
+	-DGTAV_PAYLOAD_BOOT_POOLS=$(UNIVERSAL_BOOT_POOLS) -DGTAV_PAYLOAD_BOOT_POOLS_FORCE=0 \
+	-DGTAV_PRETEND_LOCKED=$(UNIVERSAL_PRETEND_LOCKED)
 
 _universal-link: $(UNIVERSAL_INPUTS) | require-ps5-sdk
 	$(CC) $(UNIVERSAL_CFLAGS) \

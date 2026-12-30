@@ -19,8 +19,8 @@
 #include "gtavmenu/proc_backend.h"
 
 // The rip-relative operand inside PLAYER_PED_ID's prologue (`mov rax,[rip+disp32]` at offset 6).
-// Wrong offsets corrupt the ModRM byte, so this is stated, never guessed -- tests/test_cave_stub.py
-// freezes it.
+// Wrong offsets corrupt the ModRM byte, so this is stated, never guessed --
+// tests/runtime/test_cave_stub.py freezes it.
 #define CAVE_RIPREL_OFF 6u
 #define CAVE_RIPREL_LEN 7u
 

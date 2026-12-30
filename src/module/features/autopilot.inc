@@ -1,6 +1,6 @@
 // Vehicle autopilot (self-driving).
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features
 // (shares g_n / the invoke helpers / Vec3 / current_vehicle_strict / list_step). Not a
 // standalone TU.
 //
@@ -37,16 +37,16 @@ static const struct ApAggression {
   char label[16];
   int style;
 } kAp[] = {
-    {"CAUTIOUS", 786603},        // 0xC00EB obey all: stop for cars/peds/lights, avoid, blinkers
-    {"NORMAL", 786468},          // 0xC0064 avoid traffic + shortcut/lane change, less rigid
-    {"AGGRESSIVE", 786484},      // 0xC0034 no stop/lights, swerves cars(4)/peds(16)/objects(32)
-                                 //         + shortcut(0x40000)/lane(0x80000): overtakes hard
-    {"IGNORE TRAFFIC", 52},      // 0x34 swerve cars/peds/objects only -> beelines the target,
-                                 //      ignoring all road laws but still avoiding collisions
-    {"RECKLESS", 4},             // 0x4 SwerveAroundAllVehicles ONLY: no stop bits, no ped/object
-                                 //     steer -> runs lights and plows peds, the most aggressive
-                                 //     preset (the old 0x6 set StopForPeds(2), making it tamer
-                                 //     than IGNORE TRAFFIC -- a non-monotonic aggression ladder)
+    {"CAUTIOUS", 786603},    // 0xC00EB obey all: stop for cars/peds/lights, avoid, blinkers
+    {"NORMAL", 786468},      // 0xC0064 avoid traffic + shortcut/lane change, less rigid
+    {"AGGRESSIVE", 786484},  // 0xC0034 no stop/lights, swerves cars(4)/peds(16)/objects(32)
+                             //         + shortcut(0x40000)/lane(0x80000): overtakes hard
+    {"IGNORE TRAFFIC", 52},  // 0x34 swerve cars/peds/objects only -> beelines the target,
+                             //      ignoring all road laws but still avoiding collisions
+    {"RECKLESS", 4},         // 0x4 SwerveAroundAllVehicles ONLY: no stop bits, no ped/object
+                             //     steer -> runs lights and plows peds, the most aggressive
+                             //     preset (the old 0x6 set StopForPeds(2), making it tamer
+                             //     than IGNORE TRAFFIC -- a non-monotonic aggression ladder)
 };
 
 // Drive speed -> cruise speed. TASK_VEHICLE_* speeds are in metres/sec.

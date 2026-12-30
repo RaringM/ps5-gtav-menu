@@ -58,6 +58,7 @@ import sys
 import zlib
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parents[1]
 _HERE = Path(__file__).resolve().parent
@@ -66,16 +67,25 @@ if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
 
 import convert_pc_drawable as cpd  # noqa: E402
 import native_drawable_dictionary as ndd  # noqa: E402
-import numpy as np  # noqa: E402
 from gtavmenu_tools import ps5_texture_writer as writer  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, Limits, decode_resource  # noqa: E402
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
 from gtavmenu_tools.ps5_texture_reader import parse_ps5_texture_dictionary  # noqa: E402
 from gtavmenu_tools.texture_layout import surface_layout  # noqa: E402
 from gtavmenu_tools.texture_names import SOURCE_NAME_POLICY  # noqa: E402
 
+if TYPE_CHECKING:
+    import numpy as np
+
 SYS = 0x50000000
 LIMITS = replace(Limits(), max_file_bytes=1 << 28, max_total_bytes=1 << 31, max_entries=4096)
+
+
+class PedError(ToolError):
+    """A ped conversion this tool refuses; main() prints the message and exits 1."""
+
+
 # Texture names retail ped shaders bind that no ped .ptd holds (global/engine textures).
 GLOBAL_TEXTURES = frozenset({"givemechecker", "long_hair_noise", "enveff_gray"})
 # ped_hair_cutout_alpha / ped_hair_spiked anisotropic-specular noise (AnisoNoiseSpecTex). Retail component peds
@@ -260,6 +270,8 @@ def texture_names(decoded: dict) -> set[str]:
 def resample(texture: dict, max_size: int) -> dict:
     """An uncompressed texture (BGRA8 family) larger than max_size, box-filtered down to fit, with a
     full mip chain to 4x4 (its own lower mips are discarded)."""
+    import numpy as np  # textures only: --help and the other stages work without numpy
+
     width, height = texture["width"], texture["height"]
     if texture["format"] not in ("BGRA8", "BGRX8", "RGBA8") or max(width, height) <= max_size:
         return texture
@@ -404,13 +416,12 @@ def build_ptd(
 
 def same_pages(a: bytes, b: bytes) -> bool:
     """Two RSC7 headers of the same version whose system and graphics flags give the same page lists."""
-    import resource_page_layout
+    from gtavmenu_tools.resources import page_layout
 
     va, sa, ga = struct.unpack_from("<III", a, 4)
     vb, sb, gb = struct.unpack_from("<III", b, 4)
     return va == vb and all(
-        x >> 28 == y >> 28
-        and resource_page_layout.pc_pages(x & 0x0FFFFFFF) == resource_page_layout.pc_pages(y & 0x0FFFFFFF)
+        x >> 28 == y >> 28 and page_layout.pc_pages(x & 0x0FFFFFFF) == page_layout.pc_pages(y & 0x0FFFFFFF)
         for x, y in ((sa, sb), (ga, gb))
     )
 
@@ -464,7 +475,7 @@ COMPONENT_DATA, DRAWABLE_DATA, TEXTURE_DATA, ANCHOR_PROPS = 0x18, 0x30, 3, 0x18
 RACE_MASK = 0x10  # CPVDrawblData propMask bit of an `_r` drawable
 # Shaders the converter refuses (no retail schema bank chosen yet); --skip-unsupported leaves them out. Empty
 # since F3.2: ped_hair_cutout_alpha takes its schema from the juggernaut_03 hair_000_u carrier (identical to the
-# salton and bride hair schemas but for the sampler-state bytes; ped-conversion-feasibility.md 14).
+# salton and bride hair schemas but for the sampler-state bytes).
 UNSUPPORTED_SHADERS: dict[int, str] = {}
 DRAWABLE_KEY = re.compile(rf"({'|'.join(COMPONENTS)})_(\d{{3}})_([ur])")
 PROP_KEY = re.compile(rf"p_({'|'.join(ANCHORS)})_(\d{{3}})")
@@ -664,7 +675,7 @@ def legacy_fragment_skeleton(blob: bytes) -> list[dict]:
 # Retail component peds whose skeleton fetch-templates caches (<templates>/peds/<name>.pdd/.pft/.pmt): the rig a
 # mod's .yft skeleton matches is the conversion base (templates, skeleton copies, the pack's .pft). The cop
 # (the standard 98-bone male rig) is the given --pdd/--pft/--retail-pmt; a_f_y_topless_01 is the 100-bone
-# female ambient rig (ped-conversion-feasibility.md 14.6).
+# female ambient rig.
 RIG_TEMPLATES = ("a_f_y_topless_01",)
 
 
@@ -705,7 +716,7 @@ class Part:
         return self.key.startswith("p_")
 
 
-# ---- rigid props from map objects (PEDMC-run1 finding; ped-conversion-feasibility.md 13.7) -------
+# ---- rigid props from map objects -------------------------------------------------------------
 
 # Ped props are drawn in their anchor bone's frame. The head anchor is SKEL_Head (IK_Head has the same
 # bind pose): +X up the neck, +Y forward (the face), +Z the ped's left, measured on the retail cop:
@@ -1027,7 +1038,8 @@ def pow2_texture(texture: dict, max_size: int, notes: list | None = None) -> dic
     lower mips do not fit the Legacy layout, so only the top ones read): the top mip decoded,
     resampled (bilinear) to the nearest powers of two at most max_size, and re-encoded in its own
     format with a full mip chain down to one block."""
-    import bc_encode
+    import numpy as np
+    from gtavmenu_tools.resources import bc_encode
 
     width, height, fmt = texture["width"], texture["height"], texture["format"]
     if fmt not in ("BC1", "BC3") or (_pow2(width) and _pow2(height)):
@@ -1074,6 +1086,8 @@ def pow2_texture(texture: dict, max_size: int, notes: list | None = None) -> dic
 def bc1_alpha(data: bytes, width: int, height: int) -> np.ndarray:
     """The 1-bit alpha of linear BC1 blocks as (H, W) uint8: 0 where a 3-colour block (c0 <= c1) uses
     index 3 (transparent black), else 255."""
+    import numpy as np
+
     w4, h4 = max(1, (width + 3) // 4), max(1, (height + 3) // 4)
     blocks = np.frombuffer(data, dtype=np.uint8)[: w4 * h4 * 8].reshape(h4 * w4, 8)
     c0 = blocks[:, 0].astype(np.uint16) | (blocks[:, 1].astype(np.uint16) << 8)
@@ -1578,6 +1592,7 @@ def _missing(check: dict) -> dict:
 # ---- CLI ----------------------------------------------------------------------------------------
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1699,7 +1714,7 @@ def main(argv: list[str] | None = None) -> int:
     pp.add_argument(
         "--reference-dir", type=Path, help="accepted and not read (the layouts come from data/drawable_contracts)"
     )
-    pp.add_argument("--out", type=Path, required=True, help="output directory (files must not exist)")
+    pp.add_argument("--out", "--output", type=Path, required=True, help="output directory (files must not exist)")
     vp = sub.add_parser("pmt", help="a PC .ymt as a PS5 .pmt (struct infos checked against a retail .pmt)")
     vp.add_argument("--ymt", type=Path, required=True)
     vp.add_argument("--retail-pmt", type=Path, required=True)
@@ -1774,11 +1789,11 @@ def main_ped(args, parser) -> int:
         c = cpd.contracts(args.reference_dir)
         files, report = convert_ped(args, c)
     except (AssetError, OSError, ValueError, KeyError, struct.error) as error:
-        raise SystemExit(f"error: {error}") from None
+        raise PedError(f"error: {error}") from None
     args.out.mkdir(parents=True, exist_ok=True)
     for name in [*files, report_path.name]:
         if (args.out / name).exists():
-            raise SystemExit(f"refusing to overwrite {args.out / name}")
+            raise PedError(f"refusing to overwrite {args.out / name}")
     for name, data in files.items():
         cpd.write_new(args.out / name, data)
     cpd.write_new(report_path, cpd.canonical(report))

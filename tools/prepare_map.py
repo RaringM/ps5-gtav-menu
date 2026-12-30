@@ -17,10 +17,14 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from gtavmenu_tools import custom_pack_schema as package_io
-from gtavmenu_tools.asset_formats import AssetError
-from gtavmenu_tools.asset_maps import read_ymap_placements, snapshot_import_record
-from gtavmenu_tools.hashes import joaat
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import custom_pack_schema as package_io  # noqa: E402
+from gtavmenu_tools.asset_formats import AssetError  # noqa: E402
+from gtavmenu_tools.asset_maps import read_ymap_placements, snapshot_import_record  # noqa: E402
+from gtavmenu_tools.hashes import joaat  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOGS = {

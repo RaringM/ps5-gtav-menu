@@ -31,9 +31,15 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
+
 NAME = re.compile(r"<Name>\s*([^<\s]+)\s*</Name>")
 REF = re.compile(r'ref="([^"]+)"')
 TEXT = re.compile(r">\s*([A-Za-z0-9_@]+)\s*<")
+
+
+class LayoutError(ToolError):
+    """A layouts or vehicles meta this tool refuses; main() prints the message and exits 1."""
 
 
 # Motorbikes: a bike's first-person drive-by set is one BIKE_*_FRONT item that
@@ -105,24 +111,24 @@ IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_@]*")
 def read_xml(path: Path) -> str:
     """Bounded UTF-8 XML without DTD/entity expansion or redirected input paths."""
     if any(part.is_symlink() for part in (path, *path.parents)) or not path.is_file():
-        raise SystemExit(f"XML input must be a regular non-symlink file: {path}")
+        raise LayoutError(f"XML input must be a regular non-symlink file: {path}")
     with path.open("rb") as stream:
         raw = stream.read(MAX_XML_BYTES + 1)
     if not raw or len(raw) > MAX_XML_BYTES:
-        raise SystemExit(f"XML input is empty or exceeds {MAX_XML_BYTES} bytes: {path}")
+        raise LayoutError(f"XML input is empty or exceeds {MAX_XML_BYTES} bytes: {path}")
     try:
         text = raw.decode("utf-8-sig").replace("\r\n", "\n")
         if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.I):
             raise ValueError("DTD and entity declarations are forbidden")
         xml.dom.minidom.parseString(text.encode("utf-8"))
     except (ValueError, UnicodeError, xml.parsers.expat.ExpatError) as exc:
-        raise SystemExit(f"invalid XML {path}: {exc}") from None
+        raise LayoutError(f"invalid XML {path}: {exc}") from None
     return text
 
 
 def check_output(path: Path) -> None:
     if path.exists() or any(part.is_symlink() for part in (path, *path.parents)):
-        raise SystemExit(f"refusing existing or symlink output: {path}")
+        raise LayoutError(f"refusing existing or symlink output: {path}")
 
 
 def prune_unused(layouts: str, vehicles: str) -> tuple[str, int]:
@@ -135,7 +141,7 @@ def prune_unused(layouts: str, vehicles: str) -> tuple[str, int]:
         else:
             for item in array:
                 if item.tag != "Item" or not (item.findtext("Name") or "").strip():
-                    raise SystemExit(f"cannot prune unnamed layout record in {array.tag}")
+                    raise LayoutError(f"cannot prune unnamed layout record in {array.tag}")
                 records.append((array, item))
     by_name = {}
     for _, item in records:
@@ -161,6 +167,7 @@ def prune_unused(layouts: str, vehicles: str) -> tuple[str, int]:
     return ET.tostring(root, encoding="unicode"), dropped
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True)

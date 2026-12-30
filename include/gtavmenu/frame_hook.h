@@ -33,8 +33,6 @@ typedef struct GtavFrameHookProbeSnapshot {
   uint64_t last_fsbase;
   uint64_t last_real_fsbase;
   uint64_t last_script_context;
-  uint64_t last_native_thread;
-  uint64_t last_native_thread_vtable;
   // Magnitude of the runtime-calibrated game-context TLS offset (fs - off), 0 until the
   // one-shot calibrate discovers it. Read back by the worker for the persistent log breadcrumb.
   uint64_t tls_ctx_off;
@@ -59,17 +57,6 @@ enum {
 // game thread.
 int gtav_frame_hook_install(uintptr_t target_handler, GtavFrameHookJobFn job_fn, void* job_context,
                             uint32_t max_jobs_per_frame);
-
-// In-process REPLACE install (experimental prologue-replace model). Overwrites the
-// target handler's first 14 bytes with an FF25 absolute jump to a replace thunk
-// that drains the job queue on the script/main thread and returns a passthrough
-// value -- NO gateway, NO chain back to the original. The current prologue is
-// validated against gtav_frame_hook_expected_bytes() before patching. This remains
-// useful for host tests and legacy artifacts, but the PS5 DOES_CAM_EXIST prologue
-// replace path was live-confirmed unsafe on 2026-06-14; prefer the native-handler
-// table slot wrapper for vehicle-spawn work.
-int gtav_frame_hook_install_replace(uintptr_t target_handler, GtavFrameHookJobFn job_fn,
-                                    void* job_context, uint32_t max_jobs_per_frame);
 
 // Remove the trampoline (restores the original prologue). Safe to call when not
 // installed. Returns 0 on success.
@@ -102,6 +89,15 @@ uint32_t gtav_frame_hook_patch_len(void);
 uint32_t gtav_frame_hook_stolen_len(void);
 const uint8_t* gtav_frame_hook_expected_bytes(uint32_t* len_out);
 
+// 1 when the loader hooked a copy whose code the console has locked: game code can be called but
+// not read, and the boot-time pool growth that custom packs rely on was not applied.
+#if GTAV_FRAME_HOOK_EXTERNAL_INSTALL && GTAV_FRAME_HOOK_SELF_START_WORKER
+int gtav_frame_hook_code_locked(void);
+#else
+// A constant, so that builds without this lane carry none of it.
+#define gtav_frame_hook_code_locked() 0
+#endif
+
 // Non-zero once a trampoline is installed and the thunk is live.
 int gtav_frame_hook_is_active(void);
 
@@ -130,16 +126,6 @@ uint32_t gtav_frame_hook_call_count(void);
 uint32_t gtav_frame_hook_jobs_run(void);
 uint32_t gtav_frame_hook_jobs_dropped(void);
 void gtav_frame_hook_probe_snapshot(GtavFrameHookProbeSnapshot* out);
-
-// Callback/job-only: the CGameScriptHandler of the ACCEPTED outer invocation, or 0 when it
-// could not be resolved. Rejected nested/cross-thread probes cannot overwrite it. Cleared on
-// callback exit; this is not a worker-side last-fire diagnostic or a transferable permission.
-//
-// This is the pointer GTA's own model-streaming natives resolve to decide which script owns a
-// streaming request, so a game-thread tick or a drained job can use it to tell "this fire belongs
-// to a long-lived script" from "this fire belongs to a transient one". See
-// include/gtavmenu/script_handler_census.h. Needs GTAV_FRAME_HOOK_CAPTURE_SCRIPT_HANDLER.
-uint64_t gtav_frame_hook_current_script_handler(void);
 
 #ifdef __cplusplus
 }

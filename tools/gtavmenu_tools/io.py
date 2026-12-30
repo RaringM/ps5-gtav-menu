@@ -16,9 +16,9 @@ def read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def write_json(path: Path, data: dict[str, Any]) -> None:
-    """Write ``data`` to ``path`` as pretty JSON (2-space indent, trailing newline)."""
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+def write_json(path: Path, data: Any, *, indent: int = 2, sort_keys: bool = False) -> None:
+    """Write ``data`` to ``path`` as pretty JSON (``indent`` spaces, trailing newline)."""
+    path.write_text(json.dumps(data, indent=indent, sort_keys=sort_keys) + "\n", encoding="utf-8")
 
 
 def read_json_optional(path: Path) -> dict[str, Any] | None:
@@ -31,6 +31,11 @@ def read_json_optional(path: Path) -> dict[str, Any] | None:
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     return data if isinstance(data, dict) else None
+
+
+def sha256_bytes(data: bytes) -> str:
+    """Return the hex SHA-256 digest of ``data``."""
+    return hashlib.sha256(data).hexdigest()
 
 
 def sha256_file(path: Path, *, chunk_size: int = HASH_CHUNK_SIZE) -> str:

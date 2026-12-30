@@ -62,6 +62,7 @@ import make_mlo_ptyp  # noqa: E402
 from convert_ymap import Index, PackArchetypes  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.ymap import scan_mod_archive  # noqa: E402
 from make_addon_mlo import MloError  # noqa: E402
 
@@ -151,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pack-archetypes", type=Path, action="append", default=[], help="converted own models")
     parser.add_argument("--max-retail-typs", type=int, default=15)
     parser.add_argument("--no-entities", action="store_true", help="drop every MLO entity (bisection)")
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", "--output", type=Path, required=True)
     args = parser.parse_args(argv)
     if not _NAME.fullmatch(args.typ_name):
         raise SystemExit("--typ-name must be lowercase letters, digits and '_' (at most 59)")
@@ -236,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"convert_pc_mlo: {error}") from None
 
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / f"{args.typ_name}.json").write_text(json.dumps(spec, indent=1) + "\n", encoding="utf-8")
+    write_json(args.out / f"{args.typ_name}.json", spec, indent=1)
     (args.out / f"{args.typ_name}.ptyp").write_bytes(typ)
     for map_name, pmap, _instance in maps:
         (args.out / f"{map_name}.pmap").write_bytes(pmap)
@@ -248,13 +249,13 @@ def main(argv: list[str] | None = None) -> int:
         if t not in chosen
     ]
     report["ownToConvert"] = sorted({r["archetype"] for r in all_rows if r.get("reason") == "own model not converted"})
-    (args.out / "report.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+    write_json(args.out / "report.json", report, indent=1)
     argv_out = [f"--member={args.typ_name}.ptyp={args.out / (args.typ_name + '.ptyp')}", f"--typ={args.typ_name}.ptyp"]
     argv_out += [f"--retail-typ={t}.ptyp" for t in chosen]
     for map_name, _pmap, _instance in maps:
         argv_out += [f"--member={map_name}.pmap={args.out / (map_name + '.pmap')}", f"--map={map_name}.pmap"]
         argv_out += [f"--map-dep={map_name}.pmap={args.typ_name}.ptyp:interior"]
-    (args.out / "build_runtime_pack.args.json").write_text(json.dumps(argv_out, indent=1) + "\n", encoding="utf-8")
+    write_json(args.out / "build_runtime_pack.args.json", argv_out, indent=1)
 
     print(f"{args.typ_name}.ptyp: {len(typ)} B, {len(spec['archetypes'])} MLOs")
     for item in report["mlos"]:

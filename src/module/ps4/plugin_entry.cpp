@@ -39,6 +39,24 @@
 #define GTAV_PS4_BOOT_POOLS_PROBE 1
 #define GTAV_PS4_PLUGIN_DESC_SUFFIX " (boot-pool probe: " GTAV_PS4_BOOT_POOLS_MODE_NAME ")"
 #endif
+#if defined(GTAV_PS4_BRINGUP_MODE) && GTAV_PS4_BRINGUP_MODE != 0
+#if GTAV_PS4_BOOT_POOLS_MODE != 0
+#error "bring-up probes require boot pools off"
+#endif
+#if GTAV_PS4_BRINGUP_MODE == 1
+#define GTAV_PS4_BRINGUP_LABEL "pass-through"
+#elif GTAV_PS4_BRINGUP_MODE == 2
+#define GTAV_PS4_BRINGUP_LABEL "getters-only"
+#elif GTAV_PS4_BRINGUP_MODE == 3
+#define GTAV_PS4_BRINGUP_LABEL "pad-pass-through"
+#elif GTAV_PS4_BRINGUP_MODE == 4
+#define GTAV_PS4_BRINGUP_LABEL "input-201"
+#else
+#error "unsupported bring-up mode"
+#endif
+#undef GTAV_PS4_PLUGIN_DESC_SUFFIX
+#define GTAV_PS4_PLUGIN_DESC_SUFFIX " (private bring-up: " GTAV_PS4_BRINGUP_LABEL ")"
+#endif
 static_assert(GTAV_BOOT_POOL_DATA_MODE_OFF == 0 && GTAV_BOOT_POOL_DATA_MODE_OBSERVE == 1 &&
                   GTAV_BOOT_POOL_DATA_MODE_CAPS == 2 && GTAV_BOOT_POOL_DATA_MODE_FULL == 3,
               "GTAV_PS4_BOOT_POOLS_MODE numbers are the core's modes");
@@ -446,12 +464,41 @@ int wait_activation() {
 
 // Active: /data goes to the game thread now (the profile import), then poll until a stop.
 void run_until_stop() {
+#if defined(GTAV_PS4_BRINGUP_MODE) && GTAV_PS4_BRINGUP_MODE != 0
+  notify("GTAV 1.56 " GTAV_PS4_BRINGUP_LABEL " probe active; no menu");
+  char report[256];
+  snprintf(report, sizeof(report),
+           "gtavmenu-bringup=" GTAV_PS4_BRINGUP_LABEL
+           " frames=%llu calls=%llu ready=%u frame=%u/%u timer=%u/%u error=%u",
+           (unsigned long long)gtav_ps4_control.game_frames,
+           (unsigned long long)gtav_ps4_control.hook_calls, (unsigned)gtav_ps4_control.native_ready,
+           (unsigned)gtav_ps4_control.getter_frame, (unsigned)gtav_ps4_control.direct_frame,
+           (unsigned)gtav_ps4_control.getter_timer, (unsigned)gtav_ps4_control.direct_timer,
+           (unsigned)gtav_ps4_control.last_error);
+  log_message(NULL, report);
+#if GTAV_PS4_BRINGUP_MODE == 3
+  snprintf(report, sizeof(report),
+           "gtavmenu-pad-probe state=%u calls=%llu expected=0x%llx entry=0x%llx",
+           (unsigned)gtav_ps4_control.pad_hook_state,
+           (unsigned long long)gtav_ps4_control.pad_hook_calls,
+           (unsigned long long)gtav_ps4_control.pad_got_expected,
+           (unsigned long long)gtav_ps4_control.pad_hook_address);
+  log_message(NULL, report);
+#endif
+#if GTAV_PS4_BRINGUP_MODE == 4
+  snprintf(report, sizeof(report),
+           "gtavmenu-input-probe group=2 control=201 samples=%u budget=9000",
+           (unsigned)gtav_ps4_control.diag_frames);
+  log_message(NULL, report);
+#endif
+#else
   log_message(NULL, "GTAV Menu plugin: active (R1 + D-pad Left)");
   notify(GTAV_PS4_BOOT_POOLS_PROBE ? "GTAV Menu PROBE build loaded (R1 + D-pad Left)"
                                    : "GTAV Menu loaded (R1 + D-pad Left)");
   if (gtav_ps4_plugin_runtime_grant_storage(&g_runtime)) {
     log_message(NULL, "GTAV Menu plugin: /data granted to the menu");
   }
+#endif
   while (!unload_requested() && !gtav_ps4_plugin_runtime_menu_stop_requested(&g_runtime)) {
     supervisor_poll(kActivePollUsec);
   }

@@ -13,9 +13,12 @@
  *             (almost always upper(field); a couple differ where the public native name
  *             does, e.g. set_run_sprint_multiplier -> ..._FOR_PLAYER).
  *
- * Build-gated natives (vehicle-preview streaming, prologue-skip) are NOT listed here: they
- * are declared unconditionally in the struct and assigned under their own #if blocks in
- * load_feature_natives(), so adding one stays a deliberate, gated edit.
+ * Build-gated natives (vehicle-preview streaming, the instructional-button Scaleform) are NOT
+ * listed here: they are declared unconditionally in the struct and assigned under their own #if
+ * blocks in load_feature_natives(), so adding one stays a deliberate, gated edit.
+ *
+ * LOAD_ALL_OBJECTS_NOW is never listed: called from the frame hook it deadlocks GTA, because it
+ * waits for the streamer, which only advances between frames on the thread the hook runs on.
  */
 GTAV_FEATURE_NATIVE(player_id, PLAYER_ID)
 GTAV_FEATURE_NATIVE(player_ped_id, PLAYER_PED_ID)

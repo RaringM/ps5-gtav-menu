@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import re
 import sys
 from dataclasses import dataclass, field
@@ -31,6 +30,7 @@ import import_pc_assets  # noqa: E402
 from gtavmenu_tools import asset_metadata, mod_collection, stock_members  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, Limits, RpfMember, resource_header  # noqa: E402
 from gtavmenu_tools.host_paths import assets_dir, build_dir  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.runtime_pack import NAME_MAX  # noqa: E402
 
 CONTAINER = "x64/vehicles.rpf"  # fixture member chains: x64/vehicles.rpf!/<file> (the import layout)
@@ -223,7 +223,7 @@ def write_fixture(output: Path, files: dict[str, bytes], model: str, source_labe
     resources.mkdir(parents=True)
     for name in names:
         (resources / name).write_bytes(files[name])
-    (output / "manifest.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_json(output / "manifest.json", report, sort_keys=True)
 
 
 # --- 5. handling ---------------------------------------------------------------------------------------------
@@ -415,7 +415,7 @@ def build(args) -> int:
             "outputs": {k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in outputs.items() if k in members},
             "steps": plan.steps,
         }
-        (work / "replace-report.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
+        write_json(work / "replace-report.json", summary, indent=1, sort_keys=True)
     print(f"{'planned' if args.dry_run else 'done'}: {len(plan.steps)} steps; pack {cv.rel(pack)}")
     print(f"in game: Custom Packs -> Load (see residency above), then spawn {model} (Vehicle Browser or the pack row)")
     return 0

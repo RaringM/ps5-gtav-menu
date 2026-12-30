@@ -11,7 +11,7 @@
 //
 // Header-only and free of SDK/game dependencies on purpose: the bytes are hand-assembled x86-64
 // written straight into a live game's .text, where one wrong byte crashes it on the next frame, so
-// the whole thing is exercised on the host by tests/test_cave_stub.py.
+// the whole thing is exercised on the host by tests/runtime/test_cave_stub.py.
 //
 // Layout produced at `cave` (legacy offsets shown; the exact-split body starts five bytes earlier
 // after its shorter atomic gate; all addresses are absolute because the eboot has no ASLR):

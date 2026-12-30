@@ -1,6 +1,6 @@
 // Vehicle Controls: doors / windows / headlights / locks / convertible roof.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace --
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features --
 // shares g_n / g_state and the helpers defined in features.cpp. Not a standalone TU.
 //
 // Every action here is a ONE-SHOT, modify-existing field store on the player's current

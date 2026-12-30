@@ -61,9 +61,12 @@ if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
 
 from gtavmenu_tools.asset_formats import AssetError, Limits, decode_resource, resource_header  # noqa: E402
 from gtavmenu_tools.asset_textures import GRAPHICS_BASE, SYSTEM_BASE, ResourceView  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.vehicle_repair_inputs import (  # noqa: E402
     FixtureError,
+    RepairError,
     copy_fixture,
     resource_path,
     validate_fixture,
@@ -203,7 +206,7 @@ def rename_strings(system: bytearray, objects: list[int], renames: dict[str, str
         if new is None or at in done:
             continue
         if len(new) != len(name):
-            raise SystemExit(f"internal error: rename {name} -> {new} changes the length")
+            raise RepairError(f"internal error: rename {name} -> {new} changes the length")
         system[at : at + len(new)] = new.encode("ascii")
         done.add(at)
     return len(done)
@@ -256,9 +259,9 @@ def system_only(blob: bytes, renames: dict[str, str] | None = None) -> tuple[byt
     out = _resource(blob, bytes(system), graphics=False)
     back_header, back = decode_resource(out, RESOURCE_LIMIT)
     if back_header["graphicsBytes"] or back != bytes(system) or back_header["version"] != header["version"]:
-        raise SystemExit("internal error: the system-only fragment does not read back")
+        raise RepairError("internal error: the system-only fragment does not read back")
     if graphics_words(back, header["graphicsBytes"], hashes):
-        raise SystemExit("internal error: a graphics pointer is left in the system pages")
+        raise RepairError("internal error: a graphics pointer is left in the system pages")
     return out, len(objects)
 
 
@@ -287,7 +290,7 @@ def renamed_original(blob: bytes, renames: dict[str, str]) -> bytes:
     system[:] = work
     out = _resource(blob, bytes(data), graphics=True)
     if decode_resource(out, RESOURCE_LIMIT)[1] != bytes(data):
-        raise SystemExit("internal error: the renamed original does not read back")
+        raise RepairError("internal error: the renamed original does not read back")
     return out
 
 
@@ -366,11 +369,12 @@ def plan_fragment(blob: bytes, taken: dict[int, str | None]) -> tuple[bytes, byt
     kept = renamed_original(blob, renames) if renames else blob
     names = [renames.get(t["name"].lower(), t["name"]) for t in textures]
     if len(names) != count:
-        raise SystemExit(f"{count} texture objects but {len(names)} textures read")
+        raise RepairError(f"{count} texture objects but {len(names)} textures read")
     taken.update(mine)
     return new, kept, names, renames
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -439,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
         "resources": records,
         **({"leftOut": left} if left else {}),
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     renamed = [
         f"{r['member'].rpartition('!/')[2]}: {x['texture']}->{x['name']}" for r in records for x in r.get("renames", [])
     ]

@@ -4,7 +4,7 @@
 The wheelchair add-on (iak_wheelchair.yft and _hi) stores the handlebar grip bones hbgrip_l/hbgrip_r
 with local matrices whose rotation entries are ~1.4e-5 off the matrix of the bone's own quaternion,
 translation and scale (scale 0.9999924), and inverse-bind matrices off by as much. The converter's pose
-gate (tools/pc_transforms_pose.py, 1e-5 tolerance) rejects both comparisons. This is the
+gate (tools/gtavmenu_tools/resources/pc_transforms_pose.py, 1e-5 tolerance) rejects both comparisons. This is the
 rotation counterpart of repair_pc_inverse_precision.py (inverse translation only): for each selected
 rejected bone the stored local matrix's twelve affine entries are set to the pose gate's local pose and
 the stored inverse's twelve affine entries to the exact inverse of the gate's global pose (float64,
@@ -35,7 +35,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
+from gtavmenu_tools.vehicle_repair_inputs import FixtureError, RepairError, copy_fixture, validate_fixture  # noqa: E402
 from repair_pc_seat_mirror import MATRIX_BYTES, SYSTEM_BASE, inspect  # noqa: E402
 
 PRECISION = 1e-4
@@ -45,11 +47,11 @@ AFFINE = [i for i in range(16) if i % 4 != 3]  # row-major M11..M44 without colu
 def affine_inverse(m: list[float]) -> list[float]:
     """Inverse of a row-vector affine matrix [[R, 0], [t, 1]] (row-major 16 floats): [[R^-1, 0], [-t R^-1, 1]]."""
     if len(m) != 16 or not all(math.isfinite(m[i]) for i in AFFINE):
-        raise SystemExit("bone global pose has non-finite affine entries")
+        raise RepairError("bone global pose has non-finite affine entries")
     (a, b, c), (d, e, f), (g, h, i) = (m[0:3], m[4:7], m[8:11])
     det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
     if abs(det) < 1e-6:
-        raise SystemExit("bone global pose is singular")
+        raise RepairError("bone global pose is singular")
     r = [
         [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
         [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
@@ -63,19 +65,20 @@ def repair_matrix(raw: bytearray, at: int, target: list[float], label: str) -> f
     """Write target's affine entries (float32) over the stored matrix at `at`; returns the largest change."""
     stored = list(struct.unpack_from("<16f", raw, at))
     if not all(math.isfinite(stored[i]) and math.isfinite(target[i]) for i in AFFINE):
-        raise SystemExit(f"{label}: non-finite affine matrix entry")
+        raise RepairError(f"{label}: non-finite affine matrix entry")
     new = list(stored)
     for index in AFFINE:
         new[index] = struct.unpack("<f", struct.pack("<f", target[index]))[0]
     change = max(abs(stored[i] - new[i]) for i in AFFINE)
     if change > PRECISION:
-        raise SystemExit(
+        raise RepairError(
             f"{label}: stored matrix differs from the pose by {change:.3g} > {PRECISION}; not a precision error"
         )
     struct.pack_into("<16f", raw, at, *new)
     return change
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -137,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         "sourceFixtureManifestSha256": hashlib.sha256((args.fixture / "manifest.json").read_bytes()).hexdigest(),
         "resources": repairs,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "repairs": repairs}))
     return 0
 

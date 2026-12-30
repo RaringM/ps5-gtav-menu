@@ -8,7 +8,11 @@ import json
 import sys
 from pathlib import Path
 
-from gtavmenu_tools.target_profile import load_manifest
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.target_profile import load_manifest  # noqa: E402
 
 
 def _manifest(target_manifest: Path) -> dict[str, object]:
@@ -124,11 +128,11 @@ def loader_cflags(target_manifest: Path) -> list[str]:
     return flags
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-manifest", required=True, type=Path)
     parser.add_argument("--cflags", action="store_true", help="emit the exact loader pin compiler flags")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         values = loader_cflags(args.target_manifest) if args.cflags else readiness_values(args.target_manifest)
         print(" ".join(values))

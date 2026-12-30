@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ctypes
 import errno
-import hashlib
 import json
 import math
 import os
@@ -13,8 +12,12 @@ import shutil
 import stat
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+
+from .io import sha256_bytes
 
 SCHEMA_VERSION = 1
 PACK_KIND = "gtavmenu-loose-resource-pack"
@@ -118,10 +121,6 @@ class LooseResource:
     data: bytes
     source: dict
     oracle: dict
-
-
-def sha256_bytes(blob: bytes) -> str:
-    return hashlib.sha256(blob).hexdigest()
 
 
 def _json_string_bytes(value: str) -> int:
@@ -650,6 +649,43 @@ def _cleanup_staging(temporary: Path, identity: tuple[int, int]) -> None:
     if not stat.S_ISDIR(current.st_mode) or (current.st_dev, current.st_ino) != identity:
         raise CustomPackSchemaError(f"staging identity changed; refusing cleanup: {temporary}")
     shutil.rmtree(temporary)
+
+
+@contextmanager
+def staged_pack_directory(destination: Path) -> Iterator[Path]:
+    """Build and validate a named pack privately, then publish without replacement.
+
+    The yielded path is absent and keeps the final basename, for tools that derive
+    the pack ID from its directory. Callers must create and validate it before
+    returning. Only this invocation's enclosing temporary directory is cleaned.
+    Catchable failures cannot publish partial output; power-loss durability and
+    cleanup after uncatchable termination are not guaranteed.
+    """
+    _encoded_publication_path(destination)
+    if destination.exists() or destination.is_symlink():
+        raise CustomPackSchemaError(f"refusing to overwrite existing pack: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = Path(tempfile.mkdtemp(prefix=".gtavmenu-pack-", suffix=".tmp", dir=destination.parent))
+    identity = None
+    try:
+        created = temporary.lstat()
+        identity = (created.st_dev, created.st_ino)
+        staged = temporary / destination.name
+        yield staged
+        if staged.is_symlink() or not staged.is_dir():
+            raise CustomPackSchemaError(f"staged pack is not a real directory: {staged}")
+        _rename_directory_noreplace(staged, destination)
+    except BaseException as exc:
+        if identity is None:
+            exc.add_note(f"Could not establish staging ownership; retained staging: {temporary}")
+        else:
+            try:
+                _cleanup_staging(temporary, identity)
+            except BaseException as cleanup_error:
+                exc.add_note(f"Could not clean staging {temporary}: {cleanup_error}")
+        raise
+    else:
+        _cleanup_staging(temporary, identity)
 
 
 def publish_package(

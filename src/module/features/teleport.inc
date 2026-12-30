@@ -148,6 +148,8 @@ static uint32_t return_saved_location() {
 // All restores are modify-existing / global setters -- worker-safe like the toggles
 // themselves. Each native call is guarded so a partially-resolved table is safe.
 static uint32_t disable_all_features() {
+  spawn_requests_cancel_existing();
+  if (scene_cleanup_pending()) (void)cancel_map_load();
   crowd_request_stop();
   g_population_density_index = 1u;
   g_thin_population_enabled = 0;
@@ -255,8 +257,8 @@ static uint32_t disable_all_features() {
   // finish the restore on their next fire once they observe the mode cleared: fly_game_thread_tick
   // restores the entity's gravity + clears g_fly_entity when both fly modes are Off,
   // free_cam_game_thread_tick tears the scripted cam down, the autopilot tick clears the vehicle
-  // drive task, and the cam-shake re-assert simply stops (SHAKE_GAMEPLAY_CAM decays). g_fly_entity /
-  // fly_release live behind GTAV_MENU_ENABLE_FRAME_HOOK, so the gravity restore is left to the
+  // drive task, and the cam-shake re-assert simply stops (SHAKE_GAMEPLAY_CAM decays). g_fly_entity
+  // / fly_release live behind GTAV_MENU_ENABLE_FRAME_HOOK, so the gravity restore is left to the
   // driver rather than referenced here (keeps disable_all building in the no-hook config).
   g_fly_mode = 0;
   g_vehicle_fly_mode = 0;
@@ -272,8 +274,8 @@ static uint32_t disable_all_features() {
   if (was_windy && g_n.set_wind_speed) invoke_void(g_n.set_wind_speed, 0.0f);
 
   // Screen effects. Night vision and thermal are re-asserted by the game-thread tick, which issues
-  // the OFF once it sees the flag drop. A staged timecycle or post-FX is cleared here, only when one
-  // was selected, so init (import_profile) never calls these natives.
+  // the OFF once it sees the flag drop. A staged timecycle or post-FX is cleared here, only when
+  // one was selected, so init (import_profile) never calls these natives.
   g_night_vision_enabled = 0;
   g_seethrough_enabled = 0;
   const int had_timecycle = (g_timecycle_index != 0u);

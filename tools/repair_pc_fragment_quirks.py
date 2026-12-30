@@ -34,11 +34,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import native_collision  # noqa: E402
-import native_drawables  # noqa: E402
-import native_fragment  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.host_paths import build_dir  # noqa: E402
-from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
+from gtavmenu_tools.resources import native_collision, native_drawables, native_fragment  # noqa: E402
+from gtavmenu_tools.vehicle_repair_inputs import FixtureError, RepairError, copy_fixture, validate_fixture  # noqa: E402
 from repair_pc_triangle_counts import probe_dir  # noqa: E402
 
 FRAG_MATRIX_FIELDS = (
@@ -136,7 +136,7 @@ def _patched(module, name: str, original, patched, found: list):
     )
     for old, new in pairs:
         if source.count(old) != 1:
-            raise SystemExit(f"{module.__name__}.{name} changed; refusing to patch")
+            raise RepairError(f"{module.__name__}.{name} changed; refusing to patch")
         source = source.replace(old, new)
     namespace = dict(vars(module))
     namespace["_FOUND"] = found
@@ -247,6 +247,7 @@ def collect(argv: list[str]) -> list[tuple]:
     return sorted(set(found))
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -332,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     if DROPPED_TRANSLATIONS:  # placeholder matrices that were identity plus a small translation (Prowler)
         manifest["fragmentQuirkRepairs"]["fragMatrixTranslationsDropped"] = DROPPED_TRANSLATIONS
         print(f"placeholder fragment matrices: translations dropped (metres): {DROPPED_TRANSLATIONS}")
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "repaired": len(found), "resources": [c["member"] for c in changes]}))
     return 0
 

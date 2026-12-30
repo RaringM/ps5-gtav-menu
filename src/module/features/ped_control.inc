@@ -60,7 +60,8 @@ static int retask_peds_core(int mode) {
         invoke_void(g_n.task_smart_flee_ped, h, player, 100.0f, -1, 0, 0);
     } else if (mode == GTAV_PED_CONTROL_RAGDOLL) {
       // SET_PED_TO_RAGDOLL(ped, time1, time2, type, p4, p5, p6): same args as force_ragdoll().
-      if (g_n.set_ped_to_ragdoll) invoke_return<int>(g_n.set_ped_to_ragdoll, h, 2000, 3000, 0, 1, 1, 0);
+      if (g_n.set_ped_to_ragdoll)
+        invoke_return<int>(g_n.set_ped_to_ragdoll, h, 2000, 3000, 0, 1, 1, 0);
     } else {  // STOP
       if (g_n.set_blocking_of_non_temporary_events)
         invoke_void(g_n.set_blocking_of_non_temporary_events, h, 0);

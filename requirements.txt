@@ -1,0 +1,4 @@
+# Python packages for the PC mod converters (menu-ctl.sh convert-*): NumPy for the texture encoders,
+# Pillow for BC7 textures. The build, packaging and release tools need only Python 3.11+.
+numpy
+Pillow>=10

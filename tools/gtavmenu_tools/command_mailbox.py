@@ -4,12 +4,14 @@ The PS5 client (``tools/menu_client.py``) and the PS4 live tooling (``ps4_live.p
 module. A host request writes ``command``/``status``/``argument`` first and then bumps
 ``request_sequence``; the worker consumes at most one request per tick and completes it by writing
 ``status``/``last_command``/``last_result`` before ``ack_sequence``. The literal tables below are
-checked against the C header by ``tests/test_command_mailbox.py``.
+checked against the C header by ``tests/runtime/test_command_mailbox.py``.
 """
 
 from __future__ import annotations
 
 import struct
+
+from .parsing import c_string
 
 MAILBOX_MAGIC = 0x584F424D56415447  # "GTAVMBOX"
 MAILBOX_ABI_VERSION = 1
@@ -52,7 +54,7 @@ COMMAND_SET_WORKER_HZ = 14
 COMMAND_SPAWN_VEHICLE = 15
 COMMAND_LEFT = 16
 COMMAND_RIGHT = 17
-COMMAND_LOAD_MODULE = 18
+# 18 is reserved: it was a retired diagnostic command; never reuse the id.
 COMMAND_ACTIVATE_ACTION = 19
 COMMAND_SET_TOAST_TICKS = 20
 COMMAND_HOTKEY = 21
@@ -75,7 +77,7 @@ COMMAND_RENDER_PHASE_SLOT = 37
 COMMAND_RENDER_PHASE_CONTROL = 38
 COMMAND_ACTIVATE_ACTION_PARAM = 39
 
-# Display name per GTAV_MENU_COMMAND_* id (tests/test_menu_client_enum_sync.py keeps it complete).
+# Display name per GTAV_MENU_COMMAND_* id (tests/tools/test_menu_client_enum_sync.py keeps it complete).
 COMMAND_NAMES = {
     COMMAND_NONE: "none",
     COMMAND_TOGGLE: "toggle",
@@ -95,7 +97,6 @@ COMMAND_NAMES = {
     COMMAND_SPAWN_VEHICLE: "spawn",
     COMMAND_LEFT: "left",
     COMMAND_RIGHT: "right",
-    COMMAND_LOAD_MODULE: "load_module",
     COMMAND_ACTIVATE_ACTION: "activate_action",
     COMMAND_SET_TOAST_TICKS: "toast_ticks",
     COMMAND_HOTKEY: "hotkey",
@@ -166,8 +167,6 @@ COMMAND_IDS = {
     "spawn_vehicle": COMMAND_SPAWN_VEHICLE,
     "left": COMMAND_LEFT,
     "right": COMMAND_RIGHT,
-    "load_module": COMMAND_LOAD_MODULE,
-    "load-module": COMMAND_LOAD_MODULE,
     "activate_action": COMMAND_ACTIVATE_ACTION,
     "activate-action": COMMAND_ACTIVATE_ACTION,
     "activate_action_param": COMMAND_ACTIVATE_ACTION_PARAM,
@@ -190,10 +189,6 @@ COMMAND_IDS = {
     "back-root": COMMAND_BACK_ROOT,
     "pin": COMMAND_PIN,
 }
-
-
-def _cstr(raw: bytes) -> str:
-    return raw.split(b"\x00", 1)[0].decode("utf-8", "replace")
 
 
 def command_id(value: str | int) -> int:
@@ -251,8 +246,8 @@ def decode_command_mailbox(raw: bytes, address: int | None = None) -> dict[str, 
         "statusName": COMMAND_STATUS_NAMES.get(status, f"unknown_{status}"),
         "argument": argument,
         "argumentHex": f"0x{argument:x}",
-        "lastCommand": _cstr(last_command),
-        "lastResult": _cstr(last_result),
+        "lastCommand": c_string(last_command),
+        "lastResult": c_string(last_result),
     }
 
 

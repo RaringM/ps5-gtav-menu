@@ -1,7 +1,7 @@
 // Self > Scenarios: put the player into a named ped scenario (smoking, leaning, guard
 // stand, ...) and cancel it.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace --
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features --
 // these stay file-local statics sharing g_n / g_state and the helpers defined in
 // features.cpp. Not a standalone translation unit.
 //

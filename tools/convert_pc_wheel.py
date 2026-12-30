@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Convert a PC mod's own wheel models into a runtime wheel pack (roadmap F1.3; vehicle-data-files-re.md B.1).
+"""Convert a PC mod's own wheel models into a runtime wheel pack.
 
 A carcols `<Wheels>` item is found by the hash of its `<wheelName>`, and its model is the DRAWABLE of that
 name: the engine requests `<wheelName>` from the drawable store and parents its texture dictionary to the
-global vehicle-mod dictionary (vehicle-data-files-re.md B.1). So a wheel becomes one pack member
+global vehicle-mod dictionary. So a wheel becomes one pack member
 `<wheelname>.pdr` that carries its own textures embedded (a pack .ptd is not on the wheel's texture
 chain), plus a CARCOLS_FILE row with the `<Wheels>` items.
 
@@ -82,6 +82,7 @@ from gtavmenu_tools.asset_formats import (  # noqa: E402
     rpf_header,
     rpf_members,
 )
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
 from gtavmenu_tools.ymap import MOD_LIMITS, label_name  # noqa: E402
 
@@ -894,6 +895,7 @@ def default_prefix(pack_id: str) -> str:
     return ("GM_" + words)[:40].rstrip("_")
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)

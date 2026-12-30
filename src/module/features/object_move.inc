@@ -1,6 +1,6 @@
 // Interactive object placement / move mode.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features
 // (shares g_n / the invoke helpers / Vec3, and reuses noclip.inc's camera + input helpers --
 // noclip.inc is included immediately before this). Not a standalone TU.
 //
@@ -17,7 +17,8 @@
 // driver consumes still report their raw state):
 //   Left stick   (MOVE_LR 30 / MOVE_UD 31)   translate on the camera-relative ground plane
 //   Right stick  (LOOK_LR 1 / LOOK_UD 2)      MOVE THE CAMERA -- NOT consumed, so you can orbit the
-//                                             gameplay camera and look around the prop while placing
+//                                             gameplay camera and look around the prop while
+//                                             placing
 //   L1 / R1      (205 / 206)                  rotate the object (yaw left / right)
 //   L2 / R2      (AIM 25 / ATTACK 24)         lower / raise the object (Z)
 //   Square (203) tap                          one-shot snap-to-ground; D-pad Down toggles a
@@ -107,7 +108,9 @@ static int object_move_can_rotate3(void) {
 
 // Aim-follow needs the camera origin; surface snap additionally needs the shape-test pair. Both
 // degrade off when unresolved (the toggles refuse, the driver stays in the available mode).
-static int object_move_aim_can(void) { return g_n.get_gameplay_cam_coord != 0; }
+static int object_move_aim_can(void) {
+  return g_n.get_gameplay_cam_coord != 0;
+}
 static int object_move_surface_can(void) {
   return g_n.start_shape_test_probe && g_n.get_shape_test_result;
 }
@@ -119,7 +122,8 @@ static Vec3 object_move_cam_coord(void) {
   if (!g_n.get_gameplay_cam_coord) return zero;
   gtavmenu::NativeCallContext ctx;
   ctx.reset();
-  gtavmenu::note_native_call(g_n.get_gameplay_cam_coord);  // crash-breadcrumb parity with the helpers
+  gtavmenu::note_native_call(
+      g_n.get_gameplay_cam_coord);  // crash-breadcrumb parity with the helpers
   ((void (*)(gtavmenu::NativeArg*))(uintptr_t)g_n.get_gameplay_cam_coord)(&ctx.native_arg);
   Vec3 v;
   v.x = *reinterpret_cast<const float*>(&ctx.returns[0]);
@@ -311,20 +315,32 @@ static void object_move_game_thread_tick(void) {
   // the menu mid-edit, the object stays frozen at its current pose and we consume no input.
   if (!g_menu_open) {
     // Suppress the player's locomotion/fire/in-mode buttons so the ped stays put and the buttons
-    // don't trigger gameplay. The LOOK axes are NOT suppressed in either mode now -- the right stick
-    // drives the free gameplay camera so the user can look around while placing (object yaw moved to
-    // L1/R1, object height to the L2/R2 triggers). The L1/R1 bumpers (205/206) + the L2/R2 triggers
-    // read as ATTACK/AIM (24/25) are suppressed so the menu owns them while placing.
+    // don't trigger gameplay. The LOOK axes are NOT suppressed in either mode now -- the right
+    // stick drives the free gameplay camera so the user can look around while placing (object yaw
+    // moved to L1/R1, object height to the L2/R2 triggers). The L1/R1 bumpers (205/206) + the L2/R2
+    // triggers read as ATTACK/AIM (24/25) are suppressed so the menu owns them while placing.
     if (g_n.disable_control_action) {
       static const int kSuppressBase[] = {
-          GTAV_OBJMOVE_INPUT_MOVE_LR, GTAV_OBJMOVE_INPUT_MOVE_UD, GTAV_OBJMOVE_INPUT_SPRINT,
-          GTAV_OBJMOVE_INPUT_ACCEPT,  GTAV_OBJMOVE_INPUT_CANCEL,
-          32, 33, 34, 35,  // MOVE_UP/DOWN/LEFT/RIGHT (digital walk)
-          22, 36,          // JUMP / DUCK
-          24, 25,          // ATTACK / AIM = R2/L2 (object height; never fire while placing)
-          44, 45,          // COVER / RELOAD
-          23, 27, 37,      // ENTER / PHONE / SELECT_WEAPON (the in-mode buttons map here on foot)
-          205, 206,        // L1 / R1 = object yaw (don't leak to weapon-select etc.)
+          GTAV_OBJMOVE_INPUT_MOVE_LR,
+          GTAV_OBJMOVE_INPUT_MOVE_UD,
+          GTAV_OBJMOVE_INPUT_SPRINT,
+          GTAV_OBJMOVE_INPUT_ACCEPT,
+          GTAV_OBJMOVE_INPUT_CANCEL,
+          32,
+          33,
+          34,
+          35,  // MOVE_UP/DOWN/LEFT/RIGHT (digital walk)
+          22,
+          36,  // JUMP / DUCK
+          24,
+          25,  // ATTACK / AIM = R2/L2 (object height; never fire while placing)
+          44,
+          45,  // COVER / RELOAD
+          23,
+          27,
+          37,  // ENTER / PHONE / SELECT_WEAPON (the in-mode buttons map here on foot)
+          205,
+          206,  // L1 / R1 = object yaw (don't leak to weapon-select etc.)
       };
       for (unsigned i = 0; i < sizeof(kSuppressBase) / sizeof(kSuppressBase[0]); ++i)
         invoke_void(g_n.disable_control_action, 0, kSuppressBase[i], 1);
@@ -367,7 +383,8 @@ static void object_move_game_thread_tick(void) {
       if (cur < 0) cur = live - 1;
       cur = sel_next_edge ? (cur + 1) % live : (cur + live - 1) % live;
       g_object_move_sel_index = cur;
-      g_object_move_cancel_deletes = 0;  // editing a different prop now -> Circle reverts, not delete
+      g_object_move_cancel_deletes =
+          0;                  // editing a different prop now -> Circle reverts, not delete
       object_move_detach(e);  // leave the old prop solid; the next tick acquires the new target
       return;
     }
@@ -376,9 +393,10 @@ static void object_move_game_thread_tick(void) {
       if (g_n.set_entity_as_mission_entity)
         invoke_void(g_n.set_entity_as_mission_entity, handle, 1, 1);
       invoke_void(g_n.delete_entity, &handle);  // DELETE_ENTITY(Entity*) zeros the handle
+      if (roster_handle_alive(e)) return;       // Keep owner and edit target on failed deletion.
       if (g_last_spawned_object == e) g_last_spawned_object = 0;
       g_object_move_cancel_deletes = 0;  // target consumed
-      g_object_move_entity = 0;  // the prop is gone -> nothing to restore
+      g_object_move_entity = 0;          // the prop is gone -> nothing to restore
       g_object_move_last_ms = 0;
       const int remaining = object_move_live_count();
       if (remaining <= 0) {
@@ -397,6 +415,7 @@ static void object_move_game_thread_tick(void) {
         int obj = invoke_return<int>(g_n.create_object, model, g_object_move_pos.x,
                                      g_object_move_pos.y, g_object_move_pos.z, 0, 1, 1);
         if (obj) {
+          track_spawned_object_model(obj, model);
           if (g_n.freeze_entity_position) invoke_void(g_n.freeze_entity_position, obj, 1);
           if (object_move_can_rotate3())
             invoke_void(g_n.set_entity_rotation, obj, g_object_move_pitch, g_object_move_roll,
@@ -405,11 +424,10 @@ static void object_move_game_thread_tick(void) {
             invoke_void(g_n.set_entity_heading, obj, g_object_move_heading);
           if (g_n.set_entity_as_mission_entity)
             invoke_void(g_n.set_entity_as_mission_entity, obj, 1, 1);
-          track_spawned_object_model(obj, model);
           g_last_spawned_object = obj;
-          g_object_move_sel_index = -1;  // edit the fresh copy (the last-spawned default)
+          g_object_move_sel_index = -1;      // edit the fresh copy (the last-spawned default)
           g_object_move_cancel_deletes = 0;  // editing the clone now -> Circle reverts, not delete
-          object_move_detach(e);         // leave the source solid
+          object_move_detach(e);             // leave the source solid
           return;
         }
       }
@@ -435,7 +453,8 @@ static void object_move_game_thread_tick(void) {
     if (snap_tog_edge && g_object_move_aim_mode && object_move_surface_can())
       g_object_move_surface_snap = !g_object_move_surface_snap;
     // D-pad Down in FREE-MOVE (where surface-snap is aim-only) toggles continuous ground-lock: the
-    // prop's Z follows the terrain under its XY each frame, so dragging it never leaves it floating.
+    // prop's Z follows the terrain under its XY each frame, so dragging it never leaves it
+    // floating.
     if (snap_tog_edge && !g_object_move_aim_mode)
       g_object_move_ground_lock = !g_object_move_ground_lock;
 
@@ -503,13 +522,13 @@ static void object_move_game_thread_tick(void) {
       }
 
       // Right stick now drives the gameplay CAMERA (freed above). Object yaw is on L1/R1 (digital);
-      // object height on the L2/R2 analog triggers (R2 up, L2 down). Hold Duck (3-axis builds only):
-      // the bumpers become roll and the triggers become pitch.
+      // object height on the L2/R2 analog triggers (R2 up, L2 down). Hold Duck (3-axis builds
+      // only): the bumpers become roll and the triggers become pitch.
       const int rotate3 = object_move_can_rotate3() && noclip_ctrl(GTAV_OBJMOVE_INPUT_DUCK);
       const float yaw_in = (float)(noclip_ctrl(GTAV_OBJMOVE_INPUT_DIST_INC) -
                                    noclip_ctrl(GTAV_OBJMOVE_INPUT_DIST_DEC));
-      const float z_in = noclip_axis(GTAV_OBJMOVE_INPUT_HEIGHT_UP) -
-                         noclip_axis(GTAV_OBJMOVE_INPUT_HEIGHT_DOWN);
+      const float z_in =
+          noclip_axis(GTAV_OBJMOVE_INPUT_HEIGHT_UP) - noclip_axis(GTAV_OBJMOVE_INPUT_HEIGHT_DOWN);
       if (rotate3) {
         if (yaw_in != 0.0f)
           g_object_move_roll = object_move_wrap_deg(g_object_move_roll + yaw_in * yaw_step);
@@ -565,6 +584,7 @@ static void object_move_game_thread_tick(void) {
       if (g_n.set_entity_as_mission_entity)
         invoke_void(g_n.set_entity_as_mission_entity, handle, 1, 1);
       invoke_void(g_n.delete_entity, &handle);  // DELETE_ENTITY(Entity*) zeros the handle
+      if (roster_handle_alive(e)) return;       // Keep owner and edit target on failed deletion.
       if (g_last_spawned_object == e) g_last_spawned_object = 0;
       g_object_move_cancel_deletes = 0;
       g_object_move_entity = 0;
@@ -602,15 +622,16 @@ static uint32_t enter_object_move_mode(void) {
   if (object_move_live_count() <= 0) {
     return unavailable(action, "no object to move (spawn one first)");
   }
-  g_noclip_enabled = 0;            // mutual exclusion: don't fly the player while placing
-  g_object_move_entity = 0;        // force the driver to re-acquire + re-latch the pose
+  g_noclip_enabled = 0;      // mutual exclusion: don't fly the player while placing
+  g_object_move_entity = 0;  // force the driver to re-acquire + re-latch the pose
   g_object_move_mode_enabled = 1;
-  g_object_move_vis_request = 1;   // worker hides the menu
+  g_object_move_vis_request = 1;  // worker hides the menu
   // Start in free-move on the last-spawned prop with a clean cursor + edge latches.
   g_object_move_aim_mode = 0;
   g_object_move_surface_snap = 0;
   g_object_move_ground_lock = 0;
-  g_object_move_cancel_deletes = 0;  // manual edit of an existing prop: Circle reverts, never deletes
+  g_object_move_cancel_deletes =
+      0;  // manual edit of an existing prop: Circle reverts, never deletes
   g_object_move_sel_index = -1;
   g_object_move_aim_dist = 3.0f;
   object_move_reset_latches();

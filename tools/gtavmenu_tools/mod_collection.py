@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import mmap
 import os
+import re
 import stat
 import zipfile
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-import extract_mod_files
-from gtavmenu_tools.asset_formats import AssetError, rpf_header
+from gtavmenu_tools.asset_formats import AssetError, read_rpf_member, rpf_header, rpf_members
+from gtavmenu_tools.ymap import MOD_LIMITS, label_name
 
 META_NAME = "handling.meta"
 MAX_FILE_BYTES = 256 * 1024 * 1024
@@ -23,6 +25,64 @@ class CollectionError(ValueError):
 
 class UnreadableArchive(CollectionError):
     """An adjacent archive cannot be decoded; loose exported files may still be used."""
+
+
+# Bounds of the RPF member reader (archive_members).
+MAX_MEMBER_BYTES = 64 * 1024 * 1024
+MAX_READ_BYTES = 1024 * 1024 * 1024
+MAX_DEPTH = 4
+_NAME = re.compile(r"[a-z0-9_.+-]{1,96}")
+
+
+def archive_members(view, suffixes: tuple[str, ...]) -> tuple[dict[str, tuple[str, bytes]], list[str]]:
+    """{lower base name: (path in the archive, file bytes)} of the members with these suffixes, and
+    notes for what was skipped (encrypted, compressed or too deeply nested archives, oversize files)."""
+    found: dict[str, tuple[str, bytes]] = {}
+    notes: list[str] = []
+    pending = [(0, len(view), "", 0)]
+    total = 0
+    while pending:
+        base, size, prefix, depth = pending.pop()
+
+        def read_at(offset: int, count: int, base: int = base, size: int = size) -> bytes:
+            if offset < 0 or count < 0 or offset + count > size:
+                raise AssetError("archive read outside its bounds")
+            return bytes(view[base + offset : base + offset + count])
+
+        try:
+            end = rpf_header(read_at(0, 16), size)["tableEnd"]
+            table = rpf_members(read_at(0, end), MOD_LIMITS, file_size=size, read_at=read_at, name_check=label_name)
+        except AssetError as error:
+            if not prefix:
+                raise
+            notes.append(f"{prefix.rstrip('/')}: {error}")
+            continue
+        for member in table:
+            lower = member.name.lower()
+            path = prefix + member.name
+            if lower.endswith(".rpf") and not member.resource:
+                if member.compressed or member.encrypted or depth >= MAX_DEPTH:
+                    notes.append(f"{path}: nested archive is compressed, encrypted or too deep")
+                else:
+                    pending.append((base + member.offset, member.size, path + "/", depth + 1))
+                continue
+            if not lower.endswith(suffixes):
+                continue
+            key = lower.rsplit("/", 1)[-1]
+            if not _NAME.fullmatch(key):
+                notes.append(f"{path}: unusable file name")
+                continue
+            if member.size > MAX_MEMBER_BYTES or member.encrypted:
+                notes.append(f"{path}: encrypted or larger than {MAX_MEMBER_BYTES} bytes")
+                continue
+            if key in found:
+                raise AssetError(f"{key} appears twice in the mod archive ({found[key][0]}, {path})")
+            total += member.size
+            if total > MAX_READ_BYTES:
+                raise AssetError("the matching files exceed the reader budget")
+            blob = read_rpf_member(read_at(member.offset, member.size), replace(member, offset=0), MAX_MEMBER_BYTES)
+            found[key] = (path, blob)
+    return found, notes
 
 
 def shown(text: str) -> str:
@@ -58,7 +118,7 @@ def _from_rpf(
     if not header["tableReadable"]:
         raise UnreadableArchive(f"{where}: unsupported/encrypted archive table; export its files with OpenIV")
     try:
-        members, skipped = extract_mod_files.members(view, suffixes)
+        members, skipped = archive_members(view, suffixes)
     except AssetError as error:
         raise CollectionError(f"{where}: {error}") from error
     # Commit the archive together: a later conflict or budget error cannot leak earlier rows.
@@ -67,7 +127,7 @@ def _from_rpf(
     for key, (path, blob) in members.items():
         _add(staged, locations, key, blob, f"{where}:{path}")
     try:
-        metas, _ = extract_mod_files.members(view, (".meta",))
+        metas, _ = archive_members(view, (".meta",))
     except AssetError as error:
         pending_notes.append(f"{where}: metas not read ({error})")
         metas = {}

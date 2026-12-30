@@ -1,6 +1,6 @@
 // Noclip / free-move.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features
 // (shares g_n / the invoke helpers / Vec3). Not a standalone TU.
 //
 // A per-frame GAME-THREAD effect: while enabled, the active player entity (the vehicle when
@@ -30,7 +30,7 @@ enum {
   GTAV_NOCLIP_INPUT_MOVE_LEFT = 34,   // strafe left
   GTAV_NOCLIP_INPUT_MOVE_RIGHT = 35,  // strafe right
   GTAV_NOCLIP_INPUT_ASCEND = 206,     // R1 -> climb. Works menu-open too (unlike Jump=Cross, which
-  GTAV_NOCLIP_INPUT_DESCEND = 205,    // L1 -> descend. is the menu SELECT button / hidden from game)
+  GTAV_NOCLIP_INPUT_DESCEND = 205,  // L1 -> descend. is the menu SELECT button / hidden from game)
 };
 
 static const float GTAV_NOCLIP_BASE_MPS = 18.0f;    // full-stick metres/sec
@@ -68,7 +68,9 @@ static float noclip_sinf(float x) {
   y = 0.225f * (y * (y < 0.0f ? -y : y) - y) + y;  // refinement (P = 0.225)
   return y;
 }
-static float noclip_cosf(float x) { return noclip_sinf(x + 0.5f * GTAV_NOCLIP_PI); }
+static float noclip_cosf(float x) {
+  return noclip_sinf(x + 0.5f * GTAV_NOCLIP_PI);
+}
 
 // Read a held movement control. The driver DISABLE_CONTROL_ACTIONs the movement controls
 // each frame (so the ped/vehicle doesn't fight the teleport), and a control disabled this
@@ -82,7 +84,9 @@ static int noclip_ctrl(int control) {
   return invoke_return<int>(fn, 0, control) ? 1 : 0;
 }
 
-static float noclip_absf(float x) { return x < 0.0f ? -x : x; }
+static float noclip_absf(float x) {
+  return x < 0.0f ? -x : x;
+}
 
 static float noclip_apply_deadzone(float v) {
   const float a = noclip_absf(v);
@@ -194,12 +198,11 @@ static void noclip_game_thread_tick(void) {
   // not the menu is open: free-move is drivable with the menu up (the menu navigates with the D-pad
   // and face buttons only, never the movement stick), so the stick must keep steering the fly.
   if (g_n.disable_control_action) {
-    static const int kSuppress[] = {GTAV_NOCLIP_INPUT_SPRINT,     GTAV_NOCLIP_INPUT_MOVE_LR,
-                                    GTAV_NOCLIP_INPUT_MOVE_UD,    GTAV_NOCLIP_INPUT_MOVE_UP,
-                                    GTAV_NOCLIP_INPUT_MOVE_DOWN,  GTAV_NOCLIP_INPUT_MOVE_LEFT,
-                                    GTAV_NOCLIP_INPUT_MOVE_RIGHT, GTAV_NOCLIP_INPUT_JUMP,
-                                    GTAV_NOCLIP_INPUT_DUCK,       GTAV_NOCLIP_INPUT_ASCEND,
-                                    GTAV_NOCLIP_INPUT_DESCEND};
+    static const int kSuppress[] = {
+        GTAV_NOCLIP_INPUT_SPRINT,     GTAV_NOCLIP_INPUT_MOVE_LR,   GTAV_NOCLIP_INPUT_MOVE_UD,
+        GTAV_NOCLIP_INPUT_MOVE_UP,    GTAV_NOCLIP_INPUT_MOVE_DOWN, GTAV_NOCLIP_INPUT_MOVE_LEFT,
+        GTAV_NOCLIP_INPUT_MOVE_RIGHT, GTAV_NOCLIP_INPUT_JUMP,      GTAV_NOCLIP_INPUT_DUCK,
+        GTAV_NOCLIP_INPUT_ASCEND,     GTAV_NOCLIP_INPUT_DESCEND};
     for (unsigned i = 0; i < sizeof(kSuppress) / sizeof(kSuppress[0]); ++i) {
       invoke_void(g_n.disable_control_action, 0, kSuppress[i], 1);
     }
@@ -213,8 +216,8 @@ static void noclip_game_thread_tick(void) {
     const uint32_t now_ms = invoke_return<uint32_t>(g_n.get_game_timer);
     if (g_noclip_last_ms != 0u) {
       uint32_t dt = now_ms - g_noclip_last_ms;
-      if (dt > 100u) dt = 100u;             // cap hitches at ~6 frames @60Hz
-      step_scale = (float)dt / 16.667f;     // 1.0 at 60 fps, ~2.0 at 30 fps
+      if (dt > 100u) dt = 100u;          // cap hitches at ~6 frames @60Hz
+      step_scale = (float)dt / 16.667f;  // 1.0 at 60 fps, ~2.0 at 30 fps
     }
     g_noclip_last_ms = now_ms;
   }
@@ -234,7 +237,8 @@ static void noclip_game_thread_tick(void) {
   // (Cross) they aren't the menu SELECT button. Jump/Duck stay as an additional menu-CLOSED binding
   // (the established feel); Cross is hidden from the game while the menu is open, so it is skipped
   // then. Clamp the combined axis so pressing R1 + Jump together can't exceed full deflection.
-  float up_in = (float)(noclip_ctrl(GTAV_NOCLIP_INPUT_ASCEND) - noclip_ctrl(GTAV_NOCLIP_INPUT_DESCEND));
+  float up_in =
+      (float)(noclip_ctrl(GTAV_NOCLIP_INPUT_ASCEND) - noclip_ctrl(GTAV_NOCLIP_INPUT_DESCEND));
   if (!g_menu_open) {
     up_in += (float)(noclip_ctrl(GTAV_NOCLIP_INPUT_JUMP) - noclip_ctrl(GTAV_NOCLIP_INPUT_DUCK));
   }

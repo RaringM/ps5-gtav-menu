@@ -1,14 +1,14 @@
 // Free / cinematic camera.
 //
 // Source fragment of features.cpp, textually included AFTER noclip.inc / object_move.inc /
-// gun_toolkit.inc inside its anonymous namespace -- reuses noclip's libm-free trig (noclip_sinf/
-// cosf), control reads (noclip_ctrl / noclip_axis), the GTAV_NOCLIP_* control ids + GTAV_NOCLIP_
-// DEG2RAD, object_move's camera-origin helper (object_move_cam_coord), fly_hook_ready(), and the
-// Vec3 / g_n / invoke helpers. Not a standalone TU.
+// gun_toolkit.inc inside namespace gtavmenu::features -- reuses noclip's libm-free trig
+// (noclip_sinf/ cosf), control reads (noclip_ctrl / noclip_axis), the GTAV_NOCLIP_* control ids +
+// GTAV_NOCLIP_ DEG2RAD, object_move's camera-origin helper (object_move_cam_coord),
+// fly_hook_ready(), and the Vec3 / g_n / invoke helpers. Not a standalone TU.
 //
 // A DETACHED scripted camera, DISTINCT from noclip (which freezes + teleports the PED): here the
-// player ped stays put and a script camera is created at the gameplay-camera pose, then flown by the
-// sticks for screenshots / machinima. The per-frame driver runs on the GAME thread from
+// player ped stays put and a script camera is created at the gameplay-camera pose, then flown by
+// the sticks for screenshots / machinima. The per-frame driver runs on the GAME thread from
 // gtav_features_game_thread_tick() -- the cam create/activate/render natives touch render-script
 // state and fault on the scePad worker thread, exactly like noclip. Entering closes the menu;
 // Circle exits and restores the gameplay camera. The mode flag + the speed cycler live OUTSIDE the
@@ -25,16 +25,16 @@ static const struct FreeCamSpeedRow {
 static const float GTAV_FREECAM_LOOK_DPS = 3.2f;
 static const float GTAV_FREECAM_SPRINT_MULT = 3.0f;  // hold Sprint (L3/Shift) to fly faster
 static const float GTAV_FREECAM_PITCH_LIMIT = 89.0f;
-static const int GTAV_FREECAM_INPUT_LOOK_LR = 1;  // INPUT_LOOK_LR (right stick X)
-static const int GTAV_FREECAM_INPUT_LOOK_UD = 2;  // INPUT_LOOK_UD (right stick Y)
+static const int GTAV_FREECAM_INPUT_LOOK_LR = 1;   // INPUT_LOOK_LR (right stick X)
+static const int GTAV_FREECAM_INPUT_LOOK_UD = 2;   // INPUT_LOOK_UD (right stick Y)
 static const int GTAV_FREECAM_INPUT_CANCEL = 202;  // INPUT_FRONTEND_CANCEL (Circle) -> exit
 
-static int g_free_cam_handle = 0;       // active scripted cam (0 = none)
-static int g_free_cam_started = 0;      // cam created + rendering this session
+static int g_free_cam_handle = 0;         // active scripted cam (0 = none)
+static int g_free_cam_started = 0;        // cam created + rendering this session
 static int g_free_cam_frozen_entity = 0;  // entity (ped or vehicle) pinned in place this session
 static uint32_t g_free_cam_last_frame = 0;
 static float g_free_cam_x = 0.0f, g_free_cam_y = 0.0f, g_free_cam_z = 0.0f;  // current cam position
-static float g_free_cam_yaw = 0.0f, g_free_cam_pitch = 0.0f;                 // degrees (accumulated)
+static float g_free_cam_yaw = 0.0f, g_free_cam_pitch = 0.0f;  // degrees (accumulated)
 
 // Tear the scripted cam down and hand control back to the gameplay camera.
 static void free_cam_teardown(void) {
@@ -60,8 +60,8 @@ static void free_cam_teardown(void) {
   g_free_cam_started = 0;
 }
 
-// Per-frame driver, run on the game/script thread from gtav_features_game_thread_tick(). Creates the
-// cam on the first tick after enter, then flies it along its own look basis each frame.
+// Per-frame driver, run on the game/script thread from gtav_features_game_thread_tick(). Creates
+// the cam on the first tick after enter, then flies it along its own look basis each frame.
 static void free_cam_game_thread_tick(void) {
   if (!g_free_cam_active) {
     if (g_free_cam_started) free_cam_teardown();
@@ -89,12 +89,12 @@ static void free_cam_game_thread_tick(void) {
   // never starved. Mirrors the noclip / object_move suppression pattern.
   if (g_n.disable_control_action) {
     static const int kSuppress[] = {
-        21,  22,  36,           // SPRINT / JUMP / DUCK
+        21,  22,  36,                // SPRINT / JUMP / DUCK
         30,  31,  32,  33,  34, 35,  // MOVE_LR/UD + digital MOVE_UP/DOWN/LEFT/RIGHT
-        1,   2,                 // LOOK_LR / LOOK_UD (cam reads them via the disabled getter)
-        24,  25,  257,          // ATTACK / AIM / ATTACK2 (no firing while flying the cam)
-        23,  37,  44,  45,      // ENTER / SELECT_WEAPON / COVER / RELOAD
-        140, 141, 142, 143,     // melee light/heavy/alt/block
+        1,   2,                      // LOOK_LR / LOOK_UD (cam reads them via the disabled getter)
+        24,  25,  257,               // ATTACK / AIM / ATTACK2 (no firing while flying the cam)
+        23,  37,  44,  45,           // ENTER / SELECT_WEAPON / COVER / RELOAD
+        140, 141, 142, 143,          // melee light/heavy/alt/block
         59,  60,  71,  72,  75, 76,  // VEH_MOVE_LR/UD, ACCELERATE, BRAKE, EXIT, HANDBRAKE
     };
     for (unsigned i = 0; i < sizeof(kSuppress) / sizeof(kSuppress[0]); ++i)
@@ -131,8 +131,8 @@ static void free_cam_game_thread_tick(void) {
     g_free_cam_yaw = r.z;
     // CREATE_CAM_WITH_PARAMS(camName, x,y,z, rx,ry,rz, fov, active, rotOrder).
     g_free_cam_handle = invoke_return<int>(g_n.create_cam_with_params, "DEFAULT_SCRIPTED_CAMERA",
-                                           g_free_cam_x, g_free_cam_y, g_free_cam_z, g_free_cam_pitch,
-                                           0.0f, g_free_cam_yaw, 50.0f, 1, 2);
+                                           g_free_cam_x, g_free_cam_y, g_free_cam_z,
+                                           g_free_cam_pitch, 0.0f, g_free_cam_yaw, 50.0f, 1, 2);
     invoke_void(g_n.set_cam_active, g_free_cam_handle, 1);
     invoke_void(g_n.render_script_cams, 1, 0, 0, 1, 0);
     g_free_cam_started = 1;
@@ -193,8 +193,8 @@ static void free_cam_game_thread_tick(void) {
 #endif  // GTAV_MENU_ENABLE_FRAME_HOOK
 
 // Worker-side enter action: arm the mode + ask the worker to hide the menu. The driver creates the
-// cam next frame. Refused until the frame hook is live (the cam natives run on that tick), mirroring
-// enter_object_move_mode() / toggle_noclip().
+// cam next frame. Refused until the frame hook is live (the cam natives run on that tick),
+// mirroring enter_object_move_mode() / toggle_noclip().
 static uint32_t enter_free_cam(void) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_FREE_CAM;
 #if GTAV_MENU_ENABLE_FRAME_HOOK
@@ -203,7 +203,7 @@ static uint32_t enter_free_cam(void) {
     return unavailable(action, "missing camera natives");
   }
   if (!gtav_frame_hook_is_active()) return unavailable(action, "needs main-thread hook");
-  g_noclip_enabled = 0;             // mutual exclusion with noclip / object move
+  g_noclip_enabled = 0;  // mutual exclusion with noclip / object move
   g_object_move_mode_enabled = 0;
   g_free_cam_active = 1;
   g_free_cam_vis_request = 1;  // worker hides the menu; Circle (in-mode) reopens it
@@ -225,7 +225,10 @@ static uint32_t cycle_free_cam_speed(uint32_t param) {
 }
 
 // Worker-safe: non-zero while the free camera is flying (the menu is hidden then). The render layer
-// reads it to drive the native instructional-button bar + the free-cam text HUD. Plain volatile read
-// of the game-thread-owned master flag -- no native call, so it is safe from any thread. The flag is
-// declared outside the frame-hook gate, so this compiles (and reads 0) in a no-hook build too.
-extern "C" int gtav_features_free_cam_active(void) { return g_free_cam_active ? 1 : 0; }
+// reads it to drive the native instructional-button bar + the free-cam text HUD. Plain volatile
+// read of the game-thread-owned master flag -- no native call, so it is safe from any thread. The
+// flag is declared outside the frame-hook gate, so this compiles (and reads 0) in a no-hook build
+// too.
+extern "C" int gtav_features_free_cam_active(void) {
+  return g_free_cam_active ? 1 : 0;
+}

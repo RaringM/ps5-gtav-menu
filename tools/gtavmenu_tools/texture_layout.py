@@ -38,7 +38,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from .asset_formats import AssetError
+from .asset_formats import AssetError, align_up
 
 MAX_STORAGE_BYTES = 64 * 1024 * 1024
 MAX_BLOCKS = 4 * 1024 * 1024
@@ -114,10 +114,6 @@ def _scatter(value: int, bits: tuple[int, ...]) -> int:
     return sum(((value >> index) & 1) << bit for index, bit in enumerate(bits))
 
 
-def _align(value: int, alignment: int) -> int:
-    return (value + alignment - 1) & -alignment
-
-
 def _ceil_shift(value: int, level: int) -> int:
     return (value + (1 << level) - 1) >> level
 
@@ -181,8 +177,8 @@ def surface_layout(
                 break
     storage = tile_bytes if tail_start < mip_count else 0
     for level in range(tail_start - 1, -1, -1):
-        pitch = _align(_ceil_shift(base_width, level), tile_width)
-        padded_height = _align(_ceil_shift(base_height, level), tile_height)
+        pitch = align_up(_ceil_shift(base_width, level), tile_width)
+        padded_height = align_up(_ceil_shift(base_height, level), tile_height)
         rows[level] = MipLayout(*sizes[level], pitch, padded_height, storage)
         storage += pitch * padded_height * element_bytes
     # Mip tails reserve one tile at the beginning. Their fixed sub-tile origins

@@ -6,6 +6,156 @@
 // frame, outside a nested call, runs the menu. All GTA natives the menu issues therefore run on the
 // script thread that is currently executing PLAYER_PED_ID.
 
+#if defined(GTAV_PS4_BRINGUP_MODE) && GTAV_PS4_BRINGUP_MODE != 0
+#if GTAV_PS4_BRINGUP_MODE < 1 || GTAV_PS4_BRINGUP_MODE > 4
+#error "unsupported private bring-up mode"
+#endif
+#include "gtavmenu/native_invoke.hpp"
+#if GTAV_PS4_BRINGUP_MODE == 3
+#include "gtavmenu/ps4_pad_hook.h"
+#if !GTAV_PS4_ENABLE_TOUCHPAD
+#error "pad pass-through requires the reviewed pad import"
+#endif
+// Private diagnostic error; pad_hook_state retains the specific refusal/restoration outcome.
+static constexpr uint32_t kPadProbeError = 8;
+#endif
+#include "gtavmenu/ps4_slice.h"
+#include GTAV_PS4_TARGET_HEADER
+#include GTAV_MENU_NATIVE_ADDRESSES_HEADER
+
+#if GTAV_PS4_BRINGUP_MODE == 4
+// Private bounded probe, not general INPUT readiness. The retained contract covers only 2/201.
+static constexpr uint32_t kInputProbeError = 9;
+static constexpr uint32_t kInputProbeSamples = 9000;
+static void sample_input_probe(void) {
+  if (gtav_ps4_control.diag_frames >= kInputProbeSamples) return;
+  if (*(volatile uint64_t*)(uintptr_t)GTAV_PS4_PROBE_INPUT_ROOT !=
+      GTAV_PS4_PROBE_INPUT_ROOT_EXPECTED) {
+    gtav_ps4_control.last_error = kInputProbeError;
+    __atomic_or_fetch(&gtav_ps4_control.worker_flags, GTAV_PS4_WORKER_SELF_QUIESCE,
+                      __ATOMIC_ACQ_REL);
+    return;
+  }
+  gtav_ps4_control.last_native_address = GTAV_NATIVE_ADDR_IS_DISABLED_CONTROL_PRESSED;
+  const uint32_t pressed = gtavmenu::invoke_return<uint32_t>(
+      GTAV_NATIVE_ADDR_IS_DISABLED_CONTROL_PRESSED, int32_t(2), int32_t(201));
+  if (pressed > 1) {
+    gtav_ps4_control.last_error = kInputProbeError;
+    __atomic_or_fetch(&gtav_ps4_control.worker_flags, GTAV_PS4_WORKER_SELF_QUIESCE,
+                      __ATOMIC_ACQ_REL);
+    return;
+  }
+  // Private mode-4 telemetry: last boolean and observed-state mask (bit 0=false, bit 1=true).
+  gtav_ps4_control.reserved[0] = (uint8_t)pressed;
+  gtav_ps4_control.reserved[1] |= (uint8_t)(1u << pressed);
+  gtav_ps4_control.diag_frames++;
+  if (gtav_ps4_control.diag_frames == kInputProbeSamples)
+    __atomic_or_fetch(&gtav_ps4_control.worker_flags, GTAV_PS4_WORKER_DIAG_DONE, __ATOMIC_ACQ_REL);
+}
+#endif
+
+static uint32_t g_probe_draining;
+void gtav_ps4_game_init(void) {
+  g_probe_draining = 0;
+  gtav_ps4_control.tick_hz = 30;
+#if GTAV_PS4_BRINGUP_MODE == 3
+  gtav_ps4_pad_hook_set_hide(0);
+#endif
+}
+
+void gtav_ps4_frame_hook(void* context) {
+  __atomic_add_fetch(&gtav_ps4_control.inflight, 1u, __ATOMIC_ACQ_REL);
+  __atomic_add_fetch(&gtav_ps4_control.hook_calls, 1u, __ATOMIC_ACQ_REL);
+  uint32_t ped = 0;
+  if (gtav_ps4_control.gateway_address) {
+    ((void (*)(void*))(uintptr_t)gtav_ps4_control.gateway_address)(context);
+    auto* args = (gtavmenu::NativeArg*)context;
+    if (args && args->return_value) ped = *(uint32_t*)args->return_value;
+  } else {
+    gtav_ps4_control.last_error = GTAV_PS4_ERROR_GATEWAY;
+    __atomic_or_fetch(&gtav_ps4_control.worker_flags, GTAV_PS4_WORKER_SELF_QUIESCE,
+                      __ATOMIC_ACQ_REL);
+  }
+  const uint32_t host = __atomic_load_n(&gtav_ps4_control.host_flags, __ATOMIC_ACQUIRE);
+  const uint32_t worker = __atomic_load_n(&gtav_ps4_control.worker_flags, __ATOMIC_ACQUIRE);
+  const bool stopped = (host & GTAV_PS4_HOST_QUIESCE) || (worker & GTAV_PS4_WORKER_SELF_QUIESCE);
+  __atomic_store_n(&gtav_ps4_control.quiesced, stopped ? 1u : 0u, __ATOMIC_RELEASE);
+  if (ped) gtav_ps4_control.captured_ped = ped;
+  if (!stopped && ped && !__atomic_exchange_n(&g_probe_draining, 1u, __ATOMIC_ACQUIRE)) {
+    const uint32_t frame = *(volatile uint32_t*)(uintptr_t)GTAV_PS4_FRAME_COUNT;
+    if (frame != gtav_ps4_control.last_frame_count) {
+      gtav_ps4_control.last_frame_count = frame;
+      gtav_ps4_control.game_frames++;
+      if (host & GTAV_PS4_HOST_SHUTDOWN_REQUEST) {
+#if GTAV_PS4_BRINGUP_MODE == 3
+        const uint32_t pad = gtav_ps4_pad_hook_sync(0);
+        if (pad != GTAV_PS4_PAD_HOOK_OFF && pad != GTAV_PS4_PAD_HOOK_RESTORED) {
+          gtav_ps4_control.last_error = kPadProbeError;
+          __atomic_or_fetch(&gtav_ps4_control.worker_flags, GTAV_PS4_WORKER_SELF_QUIESCE,
+                            __ATOMIC_ACQ_REL);
+        } else
+#endif
+        {
+          __atomic_or_fetch(&gtav_ps4_control.worker_flags,
+                            GTAV_PS4_WORKER_SHUTDOWN_DONE | GTAV_PS4_WORKER_SELF_QUIESCE,
+                            __ATOMIC_ACQ_REL);
+        }
+      }
+#if GTAV_PS4_BRINGUP_MODE >= 2
+      else if (!(gtav_ps4_control.native_ready & GTAV_PS4_NATIVE_GETTERS)) {
+        gtav_ps4_control.last_native_address = GTAV_NATIVE_ADDR_GET_FRAME_COUNT;
+        const uint32_t got_frame =
+            gtavmenu::invoke_return<uint32_t>(GTAV_NATIVE_ADDR_GET_FRAME_COUNT);
+        const uint32_t direct_frame = *(volatile uint32_t*)(uintptr_t)GTAV_PS4_FRAME_COUNT;
+        gtav_ps4_control.getter_frame = got_frame;
+        gtav_ps4_control.direct_frame = direct_frame;
+        bool valid = got_frame == direct_frame;
+        if (valid) {
+          gtav_ps4_control.last_native_address = GTAV_NATIVE_ADDR_GET_GAME_TIMER;
+          const uint32_t got_timer =
+              gtavmenu::invoke_return<uint32_t>(GTAV_NATIVE_ADDR_GET_GAME_TIMER);
+          const uint32_t direct_timer = *(volatile uint32_t*)(uintptr_t)GTAV_PS4_GAME_TIMER;
+          gtav_ps4_control.getter_timer = got_timer;
+          gtav_ps4_control.direct_timer = direct_timer;
+          valid = got_timer == direct_timer;
+        }
+        if (!valid) {
+          gtav_ps4_control.last_error = GTAV_PS4_ERROR_GETTER;
+          __atomic_or_fetch(&gtav_ps4_control.worker_flags, GTAV_PS4_WORKER_SELF_QUIESCE,
+                            __ATOMIC_ACQ_REL);
+        } else {
+          __atomic_store_n(&gtav_ps4_control.native_ready, GTAV_PS4_NATIVE_GETTERS,
+                           __ATOMIC_RELEASE);
+        }
+      }
+#endif
+#if GTAV_PS4_BRINGUP_MODE == 3
+      if (!(host & GTAV_PS4_HOST_SHUTDOWN_REQUEST) &&
+          gtav_ps4_control.native_ready == GTAV_PS4_NATIVE_GETTERS &&
+          !(__atomic_load_n(&gtav_ps4_control.worker_flags, __ATOMIC_ACQUIRE) &
+            GTAV_PS4_WORKER_SELF_QUIESCE)) {
+        // Observe the game's existing read call. Never hide/mutate input or translate it to jobs.
+        gtav_ps4_pad_hook_set_hide(0);
+        if (gtav_ps4_pad_hook_sync(1) != GTAV_PS4_PAD_HOOK_INSTALLED) {
+          gtav_ps4_control.last_error = kPadProbeError;
+          __atomic_or_fetch(&gtav_ps4_control.worker_flags, GTAV_PS4_WORKER_SELF_QUIESCE,
+                            __ATOMIC_ACQ_REL);
+        }
+      }
+#endif
+#if GTAV_PS4_BRINGUP_MODE == 4
+      if (!(host & GTAV_PS4_HOST_SHUTDOWN_REQUEST) &&
+          gtav_ps4_control.native_ready == GTAV_PS4_NATIVE_GETTERS &&
+          !(__atomic_load_n(&gtav_ps4_control.worker_flags, __ATOMIC_ACQUIRE) &
+            GTAV_PS4_WORKER_SELF_QUIESCE))
+        sample_input_probe();
+#endif
+    }
+    __atomic_store_n(&g_probe_draining, 0u, __ATOMIC_RELEASE);
+  }
+  __atomic_sub_fetch(&gtav_ps4_control.inflight, 1u, __ATOMIC_ACQ_REL);
+}
+#else
 #include "gtavmenu/command_mailbox.h"
 #include "gtavmenu/features.h"
 #include "gtavmenu/menu_controller.h"
@@ -253,7 +403,11 @@ static void shutdown_frame(void) {
   drain_jobs();
   const int busy = gtav_features_shutdown_busy() || !gtav_ps4_pad_hook_idle();
   if (busy && gtav_ps4_control.shutdown_frames < GTAV_PS4_SHUTDOWN_MAX_FRAMES) return;
-  if (busy) gtav_ps4_control.last_error = GTAV_PS4_ERROR_SHUTDOWN_TIMEOUT;
+  if (busy) {
+    gtav_ps4_control.last_error = GTAV_PS4_ERROR_SHUTDOWN_TIMEOUT;
+    // The supervisor must observe an unfinished stop, not a successful acknowledgement.
+    return;
+  }
   gtav_features_shutdown_finish();
   GtavMenuDrawList* empty = gtav_menu_draw_list_begin(gtav_ps4_control.game_frames + 1u);
   if (empty) (void)gtav_menu_draw_list_publish(empty);
@@ -349,3 +503,5 @@ void gtav_ps4_frame_hook(void* native_context) {
   }
   __atomic_sub_fetch(&gtav_ps4_control.inflight, 1u, __ATOMIC_ACQ_REL);
 }
+
+#endif  // private bring-up / production menu

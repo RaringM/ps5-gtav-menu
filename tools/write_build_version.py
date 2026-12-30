@@ -5,11 +5,17 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# A release build names its version: with GTAV_RELEASE_VERSION=vX.Y.Z a build made and accepted
+# before the tag exists carries the same stamp as one made at the tag. tools/release.py takes the
+# same tag form.
+RELEASE_VERSION_ENV = "GTAV_RELEASE_VERSION"
+RELEASE_TAG_RE = re.compile(r"v[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 
 def git_output(root: Path, *arguments: str) -> str | None:
@@ -27,19 +33,43 @@ def git_output(root: Path, *arguments: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def build_version(root: Path) -> str:
+def is_checkout(root: Path) -> bool:
     top = git_output(root, "rev-parse", "--show-toplevel")
     # An unpacked source archive inside another checkout does not inherit that
     # unrelated repository's release identity.
-    if top is None or Path(top).resolve() != root.resolve():
+    return top is not None and Path(top).resolve() == root.resolve()
+
+
+def tracked_changes(root: Path) -> str:
+    status = git_output(root, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none")
+    if status is None:
+        raise RuntimeError("cannot determine tracked Git changes for build version")
+    return status
+
+
+def release_version(root: Path, value: str) -> str:
+    """An explicit release version: a release tag, and never stamped on a checkout with tracked changes."""
+    if not RELEASE_TAG_RE.fullmatch(value):
+        raise RuntimeError(
+            f"{RELEASE_VERSION_ENV}={value!r} is not a release tag "
+            "(v, then letters, digits, dots, underscores or hyphens)"
+        )
+    if is_checkout(root) and tracked_changes(root):
+        raise RuntimeError(f"{RELEASE_VERSION_ENV} needs a checkout without tracked changes")
+    return value
+
+
+def build_version(root: Path, release: str | None = None) -> str:
+    """The loader's version stamp: ``release`` when given, else the exact v* tag at HEAD, else the
+    short commit (``-dirty`` with tracked changes), else ``dev`` outside a checkout."""
+    if release is not None:
+        return release_version(root, release)
+    if not is_checkout(root):
         return "dev"
     commit = git_output(root, "rev-parse", "--short=8", "HEAD")
     if commit is None:
         return "dev"
-    status = git_output(root, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none")
-    if status is None:
-        raise RuntimeError("cannot determine tracked Git changes for build version")
-    if status:
+    if tracked_changes(root):
         return commit + "-dirty"
     tags = git_output(root, "tag", "--points-at", "HEAD", "--list", "v*", "--sort=-version:refname")
     if tags is None:
@@ -76,13 +106,13 @@ def write_header(output: Path, version: str) -> bool:
     return True
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--root", type=Path, default=ROOT)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
-        write_header(args.output, build_version(args.root))
+        write_header(args.output, build_version(args.root, os.environ.get(RELEASE_VERSION_ENV)))
     except (OSError, RuntimeError) as exc:
         print(f"build version failed: {exc}", file=sys.stderr)
         return 1

@@ -113,7 +113,8 @@ static uint32_t apply_timecycle() {
     if (g_n.clear_timecycle_modifier) invoke_void(g_n.clear_timecycle_modifier);
     return ok(action, "screen effect cleared");
   }
-  if (g_n.set_timecycle_modifier) invoke_void(g_n.set_timecycle_modifier, kTimecycleModifiers[i].name);
+  if (g_n.set_timecycle_modifier)
+    invoke_void(g_n.set_timecycle_modifier, kTimecycleModifiers[i].name);
   if (g_n.set_timecycle_modifier_strength) {
     invoke_void(g_n.set_timecycle_modifier_strength, 1.0f);
   }

@@ -72,7 +72,7 @@ static const VehicleModSlot kVehicleModSlots[] = {
 // from the shared action-name list so this order stays locked to kVehicleModSlots and the
 // name switch in features.cpp / native_bridge.cpp (see include/gtavmenu/feature_actions.def).
 static const char* const kVehicleModSlotActionNames[] = {
-#define GTAV_MOD_SLOT_NAME(name) name,
+#define GTAV_MOD_SLOT_NAME(suffix, id, name) name,
 #include "gtavmenu/feature_actions.def"
 };
 
@@ -142,25 +142,30 @@ static int apply_saved_vehicle_build(int worker, int vehicle);
 // Every indexed kit slot the engine has: SET_VEHICLE_MOD types 0..49 except the toggle mods 17..22
 // (nitrous, turbo, subwoofer, tyre smoke, hydraulics, xenon). The LS Customs "Part Type" / "Part"
 // rows walk the slots the current car has parts for, so every part of a car's mod kit is reachable,
-// also where no per-slot row exists (right fender, plate holder, interior, engine bay, livery mods).
-// `visual`: a kit body part Spawn Upgraded fits (not the performance tiers, horn or wheel designs).
+// also where no per-slot row exists (right fender, plate holder, interior, engine bay, livery
+// mods). `visual`: a kit body part Spawn Upgraded fits (not the performance tiers, horn or wheel
+// designs).
 struct VehicleKitSlot {
   char label[14];  // inline (no relocation; see feature_catalog.h)
   uint8_t slot;    // GET_NUM_VEHICLE_MODS / SET_VEHICLE_MOD slot id
   uint8_t visual;
 };
 static const VehicleKitSlot kVehicleKitSlots[] = {
-    {"Spoiler", 0, 1},        {"Front Bumper", 1, 1}, {"Rear Bumper", 2, 1},   {"Side Skirt", 3, 1},
-    {"Exhaust", 4, 1},        {"Frame", 5, 1},        {"Grille", 6, 1},        {"Hood", 7, 1},
-    {"Fender", 8, 1},         {"Right Fender", 9, 1}, {"Roof", 10, 1},         {"Engine", 11, 0},
-    {"Brakes", 12, 0},        {"Transmission", 13, 0}, {"Horn", 14, 0},        {"Suspension", 15, 0},
-    {"Armor", 16, 0},         {"Wheels", 23, 0},      {"Rear Wheels", 24, 0},  {"Plate Holder", 25, 1},
-    {"Vanity Plate", 26, 1},  {"Trim Design", 27, 1}, {"Ornaments", 28, 1},    {"Dashboard", 29, 1},
-    {"Dial Design", 30, 1},   {"Door Speaker", 31, 1}, {"Seats", 32, 1},       {"Steering", 33, 1},
-    {"Shifter", 34, 1},       {"Plaque", 35, 1},      {"Speakers", 36, 1},     {"Trunk", 37, 1},
-    {"Hydraulics", 38, 1},    {"Engine Block", 39, 1}, {"Air Filter", 40, 1},  {"Struts", 41, 1},
-    {"Arch Cover", 42, 1},    {"Aerials", 43, 1},     {"Trim", 44, 1},         {"Tank", 45, 1},
-    {"Windows", 46, 1},       {"Right Door", 47, 1},  {"Livery", 48, 1},       {"Lightbar", 49, 1},
+    {"Spoiler", 0, 1},       {"Front Bumper", 1, 1},  {"Rear Bumper", 2, 1},
+    {"Side Skirt", 3, 1},    {"Exhaust", 4, 1},       {"Frame", 5, 1},
+    {"Grille", 6, 1},        {"Hood", 7, 1},          {"Fender", 8, 1},
+    {"Right Fender", 9, 1},  {"Roof", 10, 1},         {"Engine", 11, 0},
+    {"Brakes", 12, 0},       {"Transmission", 13, 0}, {"Horn", 14, 0},
+    {"Suspension", 15, 0},   {"Armor", 16, 0},        {"Wheels", 23, 0},
+    {"Rear Wheels", 24, 0},  {"Plate Holder", 25, 1}, {"Vanity Plate", 26, 1},
+    {"Trim Design", 27, 1},  {"Ornaments", 28, 1},    {"Dashboard", 29, 1},
+    {"Dial Design", 30, 1},  {"Door Speaker", 31, 1}, {"Seats", 32, 1},
+    {"Steering", 33, 1},     {"Shifter", 34, 1},      {"Plaque", 35, 1},
+    {"Speakers", 36, 1},     {"Trunk", 37, 1},        {"Hydraulics", 38, 1},
+    {"Engine Block", 39, 1}, {"Air Filter", 40, 1},   {"Struts", 41, 1},
+    {"Arch Cover", 42, 1},   {"Aerials", 43, 1},      {"Trim", 44, 1},
+    {"Tank", 45, 1},         {"Windows", 46, 1},      {"Right Door", 47, 1},
+    {"Livery", 48, 1},       {"Lightbar", 49, 1},
 };
 #define GTAV_NUM_KIT_SLOTS ((uint32_t)(sizeof(kVehicleKitSlots) / sizeof(kVehicleKitSlots[0])))
 
@@ -180,14 +185,15 @@ static void install_kit_visuals_ctx(int worker, int vehicle) {
     invoke_void_ctx(worker, g_n.set_vehicle_mod, vehicle, slot, count - 1, 0);
     ++fitted;
     if (used < sizeof(slots)) {
-      const int n = snprintf(slots + used, sizeof(slots) - used, "%s%d:%d", used ? "," : "", slot,
-                             count);
+      const int n =
+          snprintf(slots + used, sizeof(slots) - used, "%s%d:%d", used ? "," : "", slot, count);
       used = n > 0 ? used + (size_t)n : used;
     }
   }
 #if GTAV_MENU_ENABLE_CUSTOM_PACKS && GTAV_MENU_CUSTOM_PACK_ENGINE  // klog of the engine lane
-  const uint32_t model =
-      g_n.get_entity_model ? invoke_return_ctx<uint32_t>(worker, g_n.get_entity_model, vehicle) : 0u;
+  const uint32_t model = g_n.get_entity_model
+                             ? invoke_return_ctx<uint32_t>(worker, g_n.get_entity_model, vehicle)
+                             : 0u;
   char line[192];
   snprintf(line, sizeof(line), "GTAVMenu pack spawn upgraded model=0x%08x parts=%d slots=%s",
            (unsigned)model, fitted, fitted ? slots : "none");
@@ -201,9 +207,9 @@ static void apply_spawn_vehicle_defaults(int worker, int vehicle) {
   if (!vehicle) return;
   if (apply_saved_vehicle_build(worker, vehicle)) return;
   // Spawn Upgraded = Spawn Maxed's performance recipe + every visual part of the car's kit.
-  const int upgraded = g_spawn_upgraded_enabled;
-  if ((g_spawn_maxed_enabled || upgraded) && g_n.set_vehicle_mod && g_n.get_num_vehicle_mods &&
-      g_n.set_vehicle_mod_kit) {
+  const int upgraded = spawn_policy(3, g_spawn_upgraded_enabled);
+  if ((spawn_policy(4, g_spawn_maxed_enabled) || upgraded) && g_n.set_vehicle_mod &&
+      g_n.get_num_vehicle_mods && g_n.set_vehicle_mod_kit) {
     invoke_void_ctx(worker, g_n.set_vehicle_mod_kit, vehicle, 0);
     static const int kPerfMods[] = {GTAV_VEH_MOD_ENGINE, GTAV_VEH_MOD_BRAKES,
                                     GTAV_VEH_MOD_TRANSMISSION, GTAV_VEH_MOD_SUSPENSION,
@@ -217,7 +223,7 @@ static void apply_spawn_vehicle_defaults(int worker, int vehicle) {
       invoke_void_ctx(worker, g_n.toggle_vehicle_mod, vehicle, GTAV_VEH_MOD_TURBO, 1);
     if (upgraded) install_kit_visuals_ctx(worker, vehicle);
   }
-  if (g_spawn_invincible_enabled && g_n.set_entity_invincible) {
+  if (spawn_policy(5, g_spawn_invincible_enabled) && g_n.set_entity_invincible) {
     invoke_void_ctx(worker, g_n.set_entity_invincible, vehicle, 1);
   }
 }
@@ -461,9 +467,8 @@ static const char* mod_level_label(int slot, int lvl, int count) {
   // pack's shop labels): GET_MOD_TEXT_LABEL gives the text key, GET_FILENAME_FOR_AUDIO_CONVERSATION
   // its text in a shared game buffer, copied at once. Both are worker-safe getters. Unlabelled
   // parts (and kits whose key has no text) keep the generic "Noun N/M".
-  const int v = (g_n.get_mod_text_label && g_n.get_filename_for_audio_conversation)
-                    ? current_vehicle()
-                    : 0;
+  const int v =
+      (g_n.get_mod_text_label && g_n.get_filename_for_audio_conversation) ? current_vehicle() : 0;
   const char* key = v ? invoke_return<const char*>(g_n.get_mod_text_label, v, slot, lvl) : nullptr;
   if (key && key[0] && strcmp(key, "NULL") != 0) {
     const char* text = invoke_return<const char*>(g_n.get_filename_for_audio_conversation, key);
@@ -478,10 +483,9 @@ static const char* mod_level_label(int slot, int lvl, int count) {
       return buf;
     }
   }
-  const char* format =
-      slot == GTAV_VEH_MOD_WHEELS   ? locale_text_or("value.design_level", "Design %d/%d")
-      : slot == GTAV_VEH_MOD_LIVERY ? locale_text_or("value.kit_livery_level", "Kit Livery %d/%d")
-                                    : locale_text_or("value.upgrade_level", "Level %d/%d");
+  const char* format = slot == GTAV_VEH_MOD_WHEELS   ? gtav_locale_text("value.design_level")
+                       : slot == GTAV_VEH_MOD_LIVERY ? gtav_locale_text("value.kit_livery_level")
+                                                     : gtav_locale_text("value.upgrade_level");
   snprintf(buf, sizeof(buf), format, lvl + 1, count);
   return buf;
 }
@@ -550,8 +554,8 @@ struct VehicleWheelType {
   int id;
 };
 static const VehicleWheelType kWheelTypes[] = {
-    {"Sport", 0},    {"Muscle", 1},    {"Lowrider", 2},  {"SUV", 3},     {"Offroad", 4},
-    {"Tuner", 5},    {"Bike", 6},      {"High End", 7},  {"Benny's", 8}, {"Benny's 2", 9},
+    {"Sport", 0}, {"Muscle", 1}, {"Lowrider", 2}, {"SUV", 3},     {"Offroad", 4},
+    {"Tuner", 5}, {"Bike", 6},   {"High End", 7}, {"Benny's", 8}, {"Benny's 2", 9},
 };
 
 // Number-plate styles (SET_VEHICLE_NUMBER_PLATE_TEXT_INDEX id == array index).
@@ -571,9 +575,9 @@ static const char kPlatePresets[][12] = {
 // Vivid true-RGB palette for SET_VEHICLE_CUSTOM_PRIMARY/SECONDARY_COLOUR. Reuses the
 // ColorPreset {label,r,g,b} shape; these are tones the indexed paint palette can't hit.
 static const ColorPreset kCustomColors[] = {
-    {"Crimson", 220, 20, 30}, {"Sunset", 255, 90, 0},  {"Gold", 255, 200, 20},
-    {"Lime", 130, 255, 20},   {"Emerald", 0, 200, 90}, {"Teal", 0, 200, 200},
-    {"Azure", 0, 120, 255},   {"Violet", 150, 0, 255}, {"Magenta", 255, 0, 200},
+    {"Crimson", 220, 20, 30},  {"Sunset", 255, 90, 0},  {"Gold", 255, 200, 20},
+    {"Lime", 130, 255, 20},    {"Emerald", 0, 200, 90}, {"Teal", 0, 200, 200},
+    {"Azure", 0, 120, 255},    {"Violet", 150, 0, 255}, {"Magenta", 255, 0, 200},
     {"Chrome", 200, 210, 220},
 };
 
@@ -773,11 +777,11 @@ static void rainbow_paint_tick() {
 // (GET_MOD_TEXT_LABEL, mod_level_label) like the per-slot rows. Worker-safe getters/setters.
 // ---------------------------------------------------------------------------
 
-static uint32_t g_kit_slot_index;     // kVehicleKitSlots row of the Part Type row
+static uint32_t g_kit_slot_index;      // kVehicleKitSlots row of the Part Type row
 static int32_t g_kit_part_stage = -1;  // Part row's staged part (-1 = stock)
-static int g_kit_part_vehicle;        // vehicle and slot the staged part was read from
+static int g_kit_part_vehicle;         // vehicle and slot the staged part was read from
 static int g_kit_part_slot = -1;
-static int g_kit_vehicle;             // vehicle whose mod kit was last unlocked for reading
+static int g_kit_vehicle;  // vehicle whose mod kit was last unlocked for reading
 
 // Parts of mod slot `slot` on vehicle `v` (0 = none). The kit is unlocked once per vehicle
 // (SET_VEHICLE_MOD_KIT must precede the counts).
@@ -807,7 +811,8 @@ static int kit_slot_pick(int v, int dir) {
   return -1;
 }
 
-// The Part row's stage follows the car: re-read from GET_VEHICLE_MOD when the vehicle or slot moved.
+// The Part row's stage follows the car: re-read from GET_VEHICLE_MOD when the vehicle or slot
+// moved.
 static void kit_part_sync(int v, int slot) {
   if (v == g_kit_part_vehicle && slot == g_kit_part_slot) return;
   const int lvl = g_n.get_vehicle_mod ? invoke_return<int>(g_n.get_vehicle_mod, v, slot) : -1;
@@ -905,8 +910,7 @@ static const char* livery_label(int lvl, int textures, int kit) {
   // Scratch wide enough that the formatter can't truncate (-Wformat-truncation); the
   // short result is re-copied into ShellListValue.value[24] by set_list_value.
   static char buf[40];
-  snprintf(buf, sizeof(buf), locale_text_or("value.livery_level", "Livery %d/%d"), lvl + 1,
-           textures);
+  snprintf(buf, sizeof(buf), gtav_locale_text("value.livery_level"), lvl + 1, textures);
   return buf;
 }
 
@@ -964,8 +968,8 @@ static uint32_t cycle_livery(uint32_t param) {
       g_n.get_entity_model ? invoke_return<uint32_t>(g_n.get_entity_model, v) : 0u;
   char line[128];
   snprintf(line, sizeof(line),
-           "GTAVMenu pack livery model=0x%08x pick=%d textures=%d kit=%d mod48=%d",
-           (unsigned)model, lvl, textures, kit, fitted);
+           "GTAVMenu pack livery model=0x%08x pick=%d textures=%d kit=%d mod48=%d", (unsigned)model,
+           lvl, textures, kit, fitted);
   gtav_worker_klog(line);
 #endif
   return ok(action, lvl < 0          ? "livery removed"
@@ -978,6 +982,6 @@ static uint32_t cycle_livery(uint32_t param) {
 static uint32_t toggle_spawn_upgraded() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_TOGGLE_SPAWN_UPGRADED;
   g_spawn_upgraded_enabled = !g_spawn_upgraded_enabled;
-  return ok(action, g_spawn_upgraded_enabled ? "new vehicles spawn upgraded"
-                                             : "spawn upgraded disabled");
+  return ok(action,
+            g_spawn_upgraded_enabled ? "new vehicles spawn upgraded" : "spawn upgraded disabled");
 }

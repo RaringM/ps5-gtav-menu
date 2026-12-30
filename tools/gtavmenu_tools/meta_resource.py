@@ -16,19 +16,9 @@ from __future__ import annotations
 
 import struct
 
+from .hashes import joaat_cs  # noqa: F401 (meta_resource.joaat_cs is the parser-name hash)
+
 RESOURCE_BASE = 0x50000000
-
-
-def joaat_cs(text: str) -> int:
-    """Case-kept Jenkins one-at-a-time hash (parser struct and member names)."""
-    value = 0
-    for byte in text.encode("ascii"):
-        value = (value + byte) & 0xFFFFFFFF
-        value = (value + (value << 10)) & 0xFFFFFFFF
-        value ^= value >> 6
-    value = (value + (value << 3)) & 0xFFFFFFFF
-    value ^= value >> 11
-    return (value + (value << 15)) & 0xFFFFFFFF
 
 
 def stored_deflate(payload: bytes) -> bytes:

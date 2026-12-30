@@ -22,9 +22,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import pc_mesh_buffers as mesh  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.host_paths import assets_dir, build_dir  # noqa: E402
-from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
+from gtavmenu_tools.resources import pc_mesh_buffers as mesh  # noqa: E402
+from gtavmenu_tools.vehicle_repair_inputs import FixtureError, RepairError, copy_fixture, validate_fixture  # noqa: E402
 
 
 def collect(fixture: Path, material_report: Path, probe_output: Path, templates: Path | None = None) -> list[dict]:
@@ -53,7 +55,7 @@ def collect(fixture: Path, material_report: Path, probe_output: Path, templates:
                     or row["storedTriangleCount"] != 0
                     or row["indexCount"] % 3
                 ):
-                    raise SystemExit(f"unsupported mesh rejection: {row}")
+                    raise RepairError(f"unsupported mesh rejection: {row}")
                 found.append(
                     {
                         "payloadSha256": payload_sha,
@@ -86,7 +88,7 @@ def collect(fixture: Path, material_report: Path, probe_output: Path, templates:
     sys.argv = argv
     try:
         converter.main()
-    except SystemExit:
+    except (SystemExit, RepairError):  # the converter's exit, or a rejection the repair does not take, ends the walk
         pass
     finally:
         sys.argv = saved
@@ -100,11 +102,12 @@ def probe_dir(output: Path):
     base = assets_dir(ROOT)
     base.mkdir(parents=True, exist_ok=True)
     if base.is_symlink():
-        raise SystemExit("repair scratch root must be a real build/assets directory")
+        raise RepairError("repair scratch root must be a real build/assets directory")
     with tempfile.TemporaryDirectory(prefix=f"repair-{output.name[:40]}-", dir=base) as temporary:
         yield Path(temporary) / "probe"
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -153,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
         "sourceFixtureManifestSha256": hashlib.sha256((args.fixture / "manifest.json").read_bytes()).hexdigest(),
         "resources": changes,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "changes": changes, "rejectionsRepaired": len(found)}))
     return 0
 

@@ -57,10 +57,6 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
-import gen9_materials  # noqa: E402
-import gen9_mesh  # noqa: E402
-import gen9_models  # noqa: E402
-import resource_page_layout  # noqa: E402
 from gtavmenu_tools import drawable_contracts  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, Limits, decode_resource, resource_header  # noqa: E402
 from gtavmenu_tools.asset_textures import (  # noqa: E402
@@ -69,8 +65,10 @@ from gtavmenu_tools.asset_textures import (  # noqa: E402
     inspect_legacy_dictionary,
     linear_mip_sizes,
 )
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
-from native_resource_builder import ObjectArena  # noqa: E402
+from gtavmenu_tools.resources import gen9_materials, gen9_mesh, gen9_models, page_layout  # noqa: E402
+from gtavmenu_tools.resources.native_resource_builder import ObjectArena  # noqa: E402
 
 SOURCE_VERSION = 165  # PC Legacy .ydr
 TARGET_VERSION = 159  # PS5 / Gen9 .pdr
@@ -78,7 +76,7 @@ SYS, GFX = 0x50000000, 0x60000000
 LODS = ("High", "Medium", "Low", "VeryLow")
 # Copied from the source; the reserved lanes Unknown_3Ch/Unknown_4Ch keep the template's words.
 BOUNDS_FIELDS = ("BoundingCenter", "BoundingSphereRadius", "BoundingBoxMin", "BoundingBoxMax")
-PAGE_INFO_RECORD, PAGE_INFO_HEADER = resource_page_layout.INFO_RECORD, resource_page_layout.INFO_HEADER
+PAGE_INFO_RECORD, PAGE_INFO_HEADER = page_layout.INFO_RECORD, page_layout.INFO_HEADER
 SKELETON = {"bones": 0x20, "inverse": 0x28, "transforms": 0x30, "count": 0x5E}  # CodeWalker Skeleton
 BONE = {"bytes": 0x50, "name": 0x38, "flags": 0x40, "tag": 0x44, "parent": 0x32}  # CodeWalker Bone
 TRANSFORM_TOLERANCE = 1e-4
@@ -130,7 +128,7 @@ NEUTRAL_TEXTURES = {
     "DetailTex": (128, 128, 255, 128),
     # A weapon palette shader's tint palette (weapon_normal_spec_detail_palette and the cutout/plain ones): a white
     # stand-in named WEAPON_TINT_PALETTE that make_weapon_model_pack.py --tint-palette turns into the 128x32 palette
-    # (weapon-conversion.md 11.2). Only those three shaders have the parameter.
+    # Only those three shaders have the parameter.
     "DiffuseTexPal": (255, 255, 255, 255),
 }
 # The .ptd member a substituted weapon palette shader's DiffuseTexPal reads (tools/make_weapon_model_pack.py TINT_PALETTE).
@@ -688,7 +686,7 @@ def drop_unmapped_parameters(material: dict, bank: dict, c: dict) -> list[dict]:
     return dropped
 
 
-# Weapon route (F4.2, weapon-conversion.md 9): a PC shader no retail weapon drawable carries, taken as the nearest
+# Weapon route: a PC shader no retail weapon drawable carries, taken as the nearest
 # weapon shader (`--shader-substitute auto`). ZModeler exports scope lenses as vehicle glass (Colt M4A1 mod).
 AUTO_SHADER_SUBSTITUTES = {"vehicle_vehglass": "weapon_normal_spec_alpha"}
 
@@ -1368,7 +1366,7 @@ def convert(
     list_at = arena.add("high-list", struct.pack("<QHHI", 0, count, count, 0))
     arena.pointer(list_at, items_at)
     largest = max(b["bytes"] for b in arena.blocks.values())
-    page = resource_page_layout.page_size_for(largest)
+    page = page_layout.page_size_for(largest)
     estimate = sum(b["bytes"] for b in arena.blocks.values()) // page + 3
     info_new = arena.add("pages-info", bytes(PAGE_INFO_HEADER + PAGE_INFO_RECORD * estimate))
     arena.pointer(8, info_new)
@@ -1384,9 +1382,9 @@ def convert(
         raise AssetError("page-info reservation is too small")
     payload[remap(info_new) + 8] = len(pages)
     payload[remap(info_new) + 9] = 0
-    system_flags = (int(template.header["systemFlags"], 16) & 0xF0000000) | resource_page_layout.flags_for_pages(pages)
+    system_flags = (int(template.header["systemFlags"], 16) & 0xF0000000) | page_layout.flags_for_pages(pages)
     graphics_flags = int(template.header["graphicsFlags"], 16) & 0xF0000000
-    if resource_page_layout.pc_pages(system_flags & 0x0FFFFFFF) != pages:
+    if page_layout.pc_pages(system_flags & 0x0FFFFFFF) != pages:
         raise AssetError("page flags do not reproduce the page list")
     packer = zlib.compressobj(9, zlib.DEFLATED, -15)
     blob = struct.pack("<4sIII", b"RSC7", TARGET_VERSION, system_flags, graphics_flags)
@@ -1707,6 +1705,7 @@ def write_new(path: Path, data: bytes) -> None:
         stream.write(data)
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source", type=Path, required=True, help="PC Legacy drawable (.ydr)")

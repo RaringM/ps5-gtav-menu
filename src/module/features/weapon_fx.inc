@@ -1,6 +1,6 @@
 // Weapon effects: explosive / fire ammo.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features
 // (shares g_n / g_state / the invoke helpers / Vec3). Not a standalone TU.
 //
 // The toggles only flip a worker-side flag. The natives that DO the work create entities
@@ -62,7 +62,10 @@ static uint32_t toggle_explosive_ammo() {
   g_explosive_ammo_enabled = !g_explosive_ammo_enabled;
   // Mutually exclusive with Fire Ammo: the per-impact cascade is an else-if (explosive wins), so
   // leaving both on silently suppresses fire. Clear the other so the active one always applies.
-  if (g_explosive_ammo_enabled) { g_fire_ammo_enabled = 0; g_active_gun = 0; }
+  if (g_explosive_ammo_enabled) {
+    g_fire_ammo_enabled = 0;
+    g_active_gun = 0;
+  }
   // Drop the latched impact so the first shot after re-enabling is not deduped away.
   g_have_last_impact = 0;
   return ok(action, g_explosive_ammo_enabled ? "explosive ammo on" : "explosive ammo off");
@@ -83,7 +86,10 @@ static uint32_t toggle_fire_ammo() {
   g_fire_ammo_enabled = !g_fire_ammo_enabled;
   // Mutually exclusive with Explosive Ammo (see toggle_explosive_ammo) -- the else-if cascade lets
   // explosive win, so clearing it here keeps fire from being silently suppressed.
-  if (g_fire_ammo_enabled) { g_explosive_ammo_enabled = 0; g_active_gun = 0; }
+  if (g_fire_ammo_enabled) {
+    g_explosive_ammo_enabled = 0;
+    g_active_gun = 0;
+  }
   // Drop the latched impact so the first shot after re-enabling is not deduped away.
   g_have_last_impact = 0;
   return ok(action, g_fire_ammo_enabled ? "fire ammo on" : "fire ammo off");
@@ -108,7 +114,7 @@ static uint32_t toggle_explosive_melee() {
   }
   g_explosive_melee_enabled = !g_explosive_melee_enabled;
   if (g_explosive_melee_enabled) g_active_gun = 0;  // an active gun owns the shot (mutual excl.)
-  g_have_last_impact = 0;  // don't dedup the first post-enable hit
+  g_have_last_impact = 0;                           // don't dedup the first post-enable hit
   return ok(action, g_explosive_melee_enabled ? "explosive melee on" : "explosive melee off");
 #else
   return unavailable(action, "needs main-thread hook");
@@ -192,7 +198,8 @@ static void apply_weapon_damage_tick() {
   const uint32_t idx = g_weapon_damage_index % count;
   if (idx == 0u) return;
   if (!g_n.set_player_weapon_damage_modifier || !g_n.player_id) return;
-  invoke_void(g_n.set_player_weapon_damage_modifier, native_player_id(), kWeaponDamageMults[idx].mult);
+  invoke_void(g_n.set_player_weapon_damage_modifier, native_player_id(),
+              kWeaponDamageMults[idx].mult);
 }
 
 #if GTAV_MENU_ENABLE_FRAME_HOOK
@@ -225,7 +232,7 @@ static void suppress_menu_input_controls(void) {
   // times per rendered frame, and this loop issues one native per suppressed control, so
   // ungated it fired ~33 x 8.2k = ~271k DISABLE_CONTROL_ACTION calls a SECOND on the game
   // thread, and only while the menu was open. That flood hung GTA while driving with the
-  // menu up (live 2026-09-17: hook call count frozen, drain idle and g_draining == 0, so
+  // menu up (on hardware: hook call count frozen, drain idle and g_draining == 0, so
   // the game thread had stopped outside our code). Its own static -- deliberately not the
   // streaming gate's, which would make the two steal frames from each other.
   if (g_n.get_frame_count) {
@@ -239,28 +246,69 @@ static void suppress_menu_input_controls(void) {
     int control;
   } kSuppress[] = {
       // D-pad Up -> phone / frontend up / cellphone up / script pad up
-      {0, 27}, {0, 188}, {2, 188}, {2, 172}, {0, 232},
+      {0, 27},
+      {0, 188},
+      {2, 188},
+      {2, 172},
+      {0, 232},
       // D-pad Down -> frontend/cellphone down / character wheel / cinematic cam / script pad
-      {0, 187}, {2, 187}, {2, 173}, {0, 19}, {0, 80}, {0, 233},
+      {0, 187},
+      {2, 187},
+      {2, 173},
+      {0, 19},
+      {0, 80},
+      {0, 233},
       // D-pad Left -> frontend/cellphone left / script pad left
-      {0, 189}, {2, 189}, {2, 174}, {0, 234},
+      {0, 189},
+      {2, 189},
+      {2, 174},
+      {0, 234},
       // D-pad Right -> frontend/cellphone right / script pad right
-      {0, 190}, {2, 190}, {2, 175}, {0, 235},
+      {0, 190},
+      {2, 190},
+      {2, 175},
+      {0, 235},
       // In a vehicle the D-pad cycles the radio (NEXT/PREV/TRACKS/WHEEL) -- the reported leak
-      {0, 81}, {0, 82}, {0, 83}, {0, 84}, {0, 85},
+      {0, 81},
+      {0, 82},
+      {0, 83},
+      {0, 84},
+      {0, 85},
       // Cross -> accept / cellphone select / jump. INPUT_ENTER=23 (Triangle = Enter Vehicle) is
       // intentionally NOT suppressed: it is not a menu-navigation button, and the player must be
       // able to board a car with the menu open.
-      {0, 201}, {2, 201}, {2, 176}, {0, 22},
+      {0, 201},
+      {2, 201},
+      {2, 176},
+      {0, 22},
       // Circle -> cancel / change view / cover / reload / duck
-      {0, 202}, {2, 202}, {2, 177}, {0, 0}, {0, 44}, {0, 45}, {0, 36},
+      {0, 202},
+      {2, 202},
+      {2, 177},
+      {0, 0},
+      {0, 44},
+      {0, 45},
+      {0, 36},
       // Circle also punches: melee light/heavy/alternate attack and the combat melee pair
       // (user request: "O should not punch with the menu open").
-      {0, 140}, {0, 141}, {0, 142}, {0, 263}, {0, 264},
+      {0, 140},
+      {0, 141},
+      {0, 142},
+      {0, 263},
+      {0, 264},
       // L1 / R1 jump the menu cursor to the top / bottom row (pad_input.c): frontend LB/RB, weapon
       // wheel, vehicle aim/attack/handbrake and aircraft yaw (cover 44 is already listed above)
-      {0, 205}, {2, 205}, {0, 206}, {2, 206}, {0, 37}, {0, 68}, {0, 69}, {0, 70}, {0, 76},
-      {0, 89}, {0, 90},
+      {0, 205},
+      {2, 205},
+      {0, 206},
+      {2, 206},
+      {0, 37},
+      {0, 68},
+      {0, 69},
+      {0, 70},
+      {0, 76},
+      {0, 89},
+      {0, 90},
   };
   for (unsigned i = 0; i < sizeof(kSuppress) / sizeof(kSuppress[0]); ++i) {
     invoke_void(g_n.disable_control_action, kSuppress[i].group, kSuppress[i].control, 1);
@@ -272,21 +320,16 @@ static void suppress_menu_input_controls(void) {
 // point after the shot lands -- without the move check we would spawn ~60 overlapping
 // explosions/sec at one spot. Only acts when the impact moved (>0.5 m). Entity-creating,
 // so this is correct only because the frame hook runs it on the game/script thread.
-static void pack_interior_diag_tick();  // custom_pack_world.inc (a no-op outside the pack lane)
-
 extern "C" void gtav_features_game_thread_tick(void) {
+  spawn_requests_cleanup_tick();
+  if (__atomic_load_n(&g_spawned_closing, __ATOMIC_ACQUIRE)) scene_cancel_game_thread();
+  spawned_entities_shutdown_tick();
   crowd_game_thread_tick();
   pack_interior_diag_tick();
   // Record that the frame-hook side fired this frame (updates hookSideTicks and runs the
   // native-bridge game-thread canary). Kept at the top so it happens even if a later
   // feature branch returns early.
   gtav_menu_frame_tick();
-  // Census which script owns this fire, so the model-streaming jobs can wait for a long-lived
-  // owner instead of attributing their request to a transient script that will reclaim it. Runs
-  // here because the frame hook calls this tick on EVERY fire, in the same script context and
-  // inside the same drain guard as the jobs -- so the handler the census records and the handler
-  // a job reads are the same fire's. Compiled to nothing unless the census gate is on.
-  model_stream_census_tick();
   // Block GTA's own reaction to the menu-navigation buttons while the panel is open. Runs
   // on the game thread (real script context) so DISABLE_CONTROL_ACTION actually takes.
   if (g_menu_open) suppress_menu_input_controls();
@@ -302,8 +345,9 @@ extern "C" void gtav_features_game_thread_tick(void) {
   // Fire. Same game-thread requirement (shape-test + ADD_EXPLOSION). Cheap when no gun is active.
   gun_toolkit_game_thread_tick();
   free_cam_game_thread_tick();  // free/cinematic camera (scripted cam natives; game-thread only)
-  // Wardrobe full-player camera: frame the ped in front while the Wardrobe submenu is open (scripted
-  // cam natives; game-thread only). Cheap when not in Wardrobe (one volatile read + early return).
+  // Wardrobe full-player camera: frame the ped in front while the Wardrobe submenu is open
+  // (scripted cam natives; game-thread only). Cheap when not in Wardrobe (one volatile read + early
+  // return).
   wardrobe_cam_game_thread_tick();
   // World spectacle: re-assert the sustained camera shake (render-script effect). Cheap when Off.
   spectacle_game_thread_tick();
@@ -333,8 +377,8 @@ extern "C" void gtav_features_game_thread_tick(void) {
   // deliberately performs no script-global access during story/save initialization.
   gtav_script_globals_tick(NULL);
 #endif
-#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && \
-    GTAV_MENU_ENABLE_NATIVE_FEATURES
+#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && \
+    GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && GTAV_MENU_ENABLE_NATIVE_FEATURES
   // Native instructional-button bar: request/build/draw GTA's own instructional_buttons Scaleform
   // for the menu's bottom controls strip. The same thread scripts draw fullscreen scaleforms from;
   // cheap when the menu is closed (one volatile read + early return). Kept here (after the held
@@ -350,9 +394,9 @@ extern "C" void gtav_features_game_thread_tick(void) {
   if (!g_n.get_ped_last_weapon_impact_coord || !g_n.player_ped_id) return;
   int ped = native_player_ped_id();
   if (!ped) return;
-  // Explosive Melee only fires on an UNARMED impact (a punch), so the explosion does not also go off
-  // when the player shoots a gun while the toggle is on. GET_CURRENT_PED_WEAPON writes the hash via
-  // a Hash* out-param (BOOL return). WEAPON_UNARMED = 0xA2719263.
+  // Explosive Melee only fires on an UNARMED impact (a punch), so the explosion does not also go
+  // off when the player shoots a gun while the toggle is on. GET_CURRENT_PED_WEAPON writes the hash
+  // via a Hash* out-param (BOOL return). WEAPON_UNARMED = 0xA2719263.
   int melee_now = 0;
   if (g_explosive_melee_enabled && g_n.get_current_ped_weapon) {
     uint32_t wpn = 0;
@@ -361,7 +405,7 @@ extern "C" void gtav_features_game_thread_tick(void) {
   }
   Vec3 hit;
   if (!last_weapon_impact(ped, &hit)) return;
-  g_wfx_impact_hit++;  // native returned a hit this frame
+  g_wfx_impact_hit++;    // native returned a hit this frame
   g_wfx_last_x = hit.x;  // raw read, pre-dedup -- shown on the Debug page for bisection
   g_wfx_last_y = hit.y;
   g_wfx_last_z = hit.z;

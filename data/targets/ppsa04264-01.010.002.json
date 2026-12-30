@@ -21,7 +21,7 @@
   "build": {
     "channel": "primary",
     "toolchain": {
-      "payloadSdk": "0.44",
+      "payloadSdk": "0.50-12-gca939c8",
       "llvmMajor": 20
     },
     "nativeAddresses": {
@@ -30,8 +30,8 @@
       "sha256": "d963e038a8908f4b90678c1db9e21406e45907c52ce4a4193ffa5d0fd158e4e1"
     },
     "scriptGlobals": {
-      "json": "data/script_globals/anchors.json",
-      "header": "gtavmenu/script_globals_addresses_generated.h",
+      "json": "data/script_globals/anchors-ppsa04264-01.010.002.json",
+      "header": "gtavmenu/script_globals_addresses_ppsa04264-01.010.002_generated.h",
       "sha256": "7c3cf66de2c20f8a8fd80b31a41b450d505af2a91e8679c45aa43ed009bec952"
     },
     "features": {
@@ -40,7 +40,6 @@
       "toasts": true,
       "vehiclePreview": true,
       "instructionalScaleform": true,
-      "buttonGlyphs": false,
       "scriptGlobals": true,
       "phaseIntercept": true,
       "phaseDrawList": true,
@@ -54,15 +53,18 @@
       "verifyWrites": true,
       "caveBootstrap": true,
       "caveInject": true,
-      "classicInject": false,
       "selfStartWorker": true,
       "installRenderPhase": true
     },
     "customLane": {
       "json": "data/custom_lane/ppsa04264-01.010.002.json",
       "header": "gtavmenu/custom_lane_addresses_ppsa04264-01.010.002_generated.h",
-      "sha256": "10da38aacacd42ab30a35ae5a33df4a7b04452dff0d3d7db0ad25934995b0a82"
+      "sha256": "e262d6b4b01f834036ce3caac16bc07a1687dad3531a694697196b182893105b"
     }
+  },
+  "release": {
+    "order": 1,
+    "selectionTested": true
   },
   "runtime": {
     "productionProfile": "phase-menu",
@@ -89,8 +91,28 @@
     "brokerPatchLen": 14,
     "brokerStolenLen": 16,
     "brokerExpectedBytesCompact": "554889e55350488b05ab0bec034889fb",
+    "scriptRun": {
+      "vtable": "0x3fb3ae0",
+      "entries": [
+        "0x1ca91c0",
+        "0x1ca91d0",
+        "0x1ca9210",
+        "0x3433360",
+        "0x1ca9240"
+      ],
+      "baseVtable": "0x408ce00",
+      "baseEntries": [
+        "0x3433320",
+        "0x3433330",
+        "0x3438220",
+        "0x3433360",
+        "0x3435a10"
+      ],
+      "threadStateOffset": "0x18",
+      "threadHandlerOffset": "0x198",
+      "note": "First five entries of the GtaThread and scrThread vtables; entry 3 is scrThread::Run. Used only when firmware locks the game's code. Derived offline, not hardware-validated."
+    },
     "tlsGameCtxOffset": "0x140",
-    "tlsCtxNativeThreadOffset": "0x198",
     "note": "Exact 01.010.002 production pins. The loader verifies target identity, version bytes, mapping bounds, write readback, and restoration before accepting this contract."
   },
   "renderPhase": {
@@ -193,7 +215,7 @@
     "limitations": "Hardware acceptance applies to the recorded source artifacts. Rebuilt artifacts require a fresh on-hardware regression before distribution."
   },
   "notes": [
-    "This public manifest is the runtime target contract. Private derivation chronology and machine-local provenance are retained only on dev.",
+    "This manifest is the runtime target contract; how the values were derived is not part of it.",
     "All addresses are specific to the normalized ELF SHA-256 recorded in binaryIdentity and must be re-derived for another build.",
     "Production injection is ptrace-free and performs no permanent target credential or root elevation."
   ]

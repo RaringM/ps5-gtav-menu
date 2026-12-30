@@ -9,8 +9,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "gtavmenu/render_diag.h"
-
 namespace gtavmenu {
 
 struct NativeArg {
@@ -110,13 +108,7 @@ struct NativeCallContext {
     int unused[] = {0, ((void)push(invoke_args), 0)...};
     (void)unused;
     note_native_call(address);
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_native(address, 0);
-#endif
     ((void (*)(NativeArg*))(uintptr_t)address)(&native_arg);
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_native(address, 1);
-#endif
     apply_vector_results();
   }
 
@@ -130,18 +122,9 @@ struct NativeCallContext {
     int unused[] = {0, ((void)push(invoke_args), 0)...};
     (void)unused;
     note_native_call(address);
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_native(address, 0);
-#endif
     ((void (*)(NativeArg*))(uintptr_t)address)(&native_arg);
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_native(address, 1);
-#endif
     apply_vector_results();
 
-#if GTAV_MENU_RENDER_DIAGNOSTICS
-    gtav_render_diag_native_return(address, returns[0]);
-#endif
     memcpy(&value, returns, sizeof(value));
     return value;
   }

@@ -21,7 +21,7 @@
   "build": {
     "channel": "primary",
     "toolchain": {
-      "payloadSdk": "0.44",
+      "payloadSdk": "0.50-12-gca939c8",
       "llvmMajor": 20
     },
     "nativeAddresses": {
@@ -40,7 +40,6 @@
       "toasts": true,
       "vehiclePreview": true,
       "instructionalScaleform": true,
-      "buttonGlyphs": false,
       "scriptGlobals": true,
       "phaseIntercept": true,
       "phaseDrawList": true,
@@ -55,20 +54,23 @@
       "verifyWrites": true,
       "caveBootstrap": true,
       "caveInject": true,
-      "classicInject": false,
       "selfStartWorker": true,
       "installRenderPhase": true
     },
     "customLane": {
       "json": "data/custom_lane/ppsa04264-01.011.001.json",
       "header": "gtavmenu/custom_lane_addresses_ppsa04264-01.011.001_generated.h",
-      "sha256": "a77c1ee2fd86ff8efd1e2b2c4df3c5dc80ec15ad02eb7d0d5ffe8eaeb8f0c99e"
+      "sha256": "59c5fcf4ab1c3ef08d3939eb6550151da261b7c1ec923e0a220a85fa75b398b7"
     },
     "bootPools": {
       "json": "data/boot_pools/ppsa04264-01.011.001.json",
       "header": "gtavmenu/boot_pool_profile_ppsa04264-01.011.001_generated.h",
       "sha256": "2085e4596b4adfebe88bd9525590cbb7093472437345060e7ce4352116fae8e4"
     }
+  },
+  "release": {
+    "order": 3,
+    "selectionTested": true
   },
   "runtime": {
     "productionProfile": "phase-menu",
@@ -95,8 +97,28 @@
     "brokerPatchLen": 14,
     "brokerStolenLen": 16,
     "brokerExpectedBytesCompact": "554889e55350488b05eba7ee034889fb",
+    "scriptRun": {
+      "vtable": "0x3fdfd40",
+      "entries": [
+        "0x1cc4ff0",
+        "0x1cc5000",
+        "0x1cc5040",
+        "0x345b8e0",
+        "0x1cc5070"
+      ],
+      "baseVtable": "0x40b98c0",
+      "baseEntries": [
+        "0x345b8a0",
+        "0x345b8b0",
+        "0x34607b0",
+        "0x345b8e0",
+        "0x345dfa0"
+      ],
+      "threadStateOffset": "0x18",
+      "threadHandlerOffset": "0x198",
+      "note": "First five entries of the GtaThread and scrThread vtables; entry 3 is scrThread::Run. Used only when firmware locks the game's code. Derived offline, not hardware-validated."
+    },
     "tlsGameCtxOffset": "0x140",
-    "tlsCtxNativeThreadOffset": "0x198",
     "note": "Exact 01.011.001 production pins derived from normalized ELF dcb04948. The loader verifies target identity, version bytes, mapping bounds, write readback, and restoration before accepting this contract."
   },
   "renderPhase": {

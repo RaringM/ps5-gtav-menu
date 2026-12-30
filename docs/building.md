@@ -7,7 +7,10 @@ tested build host.
 ## PS5 packages
 
 Install **make**, **Python 3.11+**, **LLVM 20** (Clang, LLD and `llvm-config`) and the
-**PS5 payload SDK v0.44**, then select the SDK and the toolchain explicitly:
+**PS5 payload SDK**. `tools/ci/toolchains.env` pins their exact versions and hashes, and on
+Debian or Ubuntu `tools/ci/install-llvm.sh` and `tools/ci/install-ps5-sdk.sh [DIR]` install them. The
+SDK is a source commit, because no released SDK starts on the newest firmware; the script builds it
+with LLVM 20 (on other systems, set `LLVM_CONFIG` for it too). Then select the SDK and the toolchain explicitly:
 
 ```sh
 export PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
@@ -21,15 +24,14 @@ The universal ELFs are written under `build/ps5/universal/production/` and the t
 the console.
 
 Exact-target builds are also available: `make GTAV_TARGET=ppsa04263-01.010.002 all` builds the EU
-loader and worker, and `make GTAV_TARGET=... package-target` packages its three deliveries. The
-default target is `ppsa04264-01.010.002`; target names are the lowercase title ID and game version
+loader and worker for that game version only. The default target is `ppsa04264-01.010.002`; target names are the lowercase title ID and game version
 from the README's table (`ppsa04264-01.011.001`, `ppsa04264-01.005.000`, ...).
 
-The included container pins the PS5 SDK and the compiler (it does not include the PS4 toolchain):
+The included container installs the same pinned toolchains (LLVM 20, the PS5 SDK and OpenOrbis):
 
 ```sh
 podman build -t gtav-menu-builder .
-podman run --rm --userns=keep-id -v "$PWD:/workspace:Z" gtav-menu-builder package-universal
+podman run --rm --userns=keep-id -v "$PWD:/workspace:Z" gtav-menu-builder package-universal ps4-plugin-release-all
 ```
 
 `make help` lists the other targets.
@@ -37,8 +39,7 @@ podman run --rm --userns=keep-id -v "$PWD:/workspace:Z" gtav-menu-builder packag
 ## PS4 plugin
 
 The PS4 plugin builds with clang and ld.lld from LLVM 20 and the OpenOrbis PS4 toolchain
-**v0.5.4** (`toolchain-llvm-18.tar.gz`, SHA-256
-`3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526`):
+**v0.5.4** (`toolchain-llvm-18.tar.gz`; `tools/ci/install-openorbis.sh [DIR]` downloads and checks it):
 
 ```sh
 make ps4-plugin-release OO_PS4_TOOLCHAIN=/path/to/OpenOrbis/PS4Toolchain
@@ -57,18 +58,32 @@ OpenOrbis files and LLVM 20 built it. The plugin links only the console's libc a
 `tools/release.py` assembles and checks a release from the built packages:
 
 ```sh
-make package-universal
-make ps4-plugin-release OO_PS4_TOOLCHAIN=/path/to/OpenOrbis/PS4Toolchain
-python3 tools/release.py assemble --tag vX.Y.Z --ps4-plugin
+GTAV_RELEASE_VERSION=vX.Y.Z make package-universal
+make ps4-plugin-release-all OO_PS4_TOOLCHAIN=/path/to/OpenOrbis/PS4Toolchain
+python3 tools/release.py assemble --tag vX.Y.Z
 python3 tools/release.py verify --tag vX.Y.Z
 ```
 
-Run it with the tag checked out. It writes the ZIPs, `release-manifest.json` and `SHA256SUMS`
-listed in the README to `build/release/`. Pushing a `v*`
-tag runs the same steps in the Forgejo and GitHub release workflows, which keep the result as a
-workflow artifact for 14 days; they do not publish a release. `python3 tools/release.py publish
---platform forgejo|github --tag vX.Y.Z --assets DIR` publishes a verified asset folder (it reads
-`FORGEJO_TOKEN` or `GITHUB_TOKEN`).
+`GTAV_RELEASE_VERSION` stamps the loader with that version instead of the tag or commit at `HEAD`,
+so a build made and tested before the tag exists is the build that ships. It must be a `v*` tag
+name, and a checkout with uncommitted changes to tracked files is refused; the release workflows set
+it to the tag.
+
+Run `assemble` with the tag checked out. It writes the ZIPs, `release-manifest.json` and
+`SHA256SUMS` listed in the README to `build/release/`. `make ps4-plugin-release-all` builds the PS4
+plugin for every game version a release ships, and `GTAVMenu-PS4-plugin.zip` holds them, one folder
+each. `assemble`, `verify` and `publish` refuse a release without that ZIP unless `--no-ps4-plugin`
+is given, which `release-manifest.json` records as `"ps4Plugin": null`. Pushing a `v*` tag runs the
+same steps in the Forgejo and GitHub release workflows, which keep the result as a workflow artifact
+for 14 days; they do not publish a release.
+
+`python3 tools/release.py publish --platform forgejo|github --tag vX.Y.Z --assets DIR` publishes a
+verified asset folder (it reads `FORGEJO_TOKEN` or `GITHUB_TOKEN`). Before its first API call it
+checks that the tag is on that platform's git remote at the commit the assets were built from
+(`--remote`; `origin` for Forgejo and `github` for GitHub by default), and it refuses a tag that
+already has a release. The release text names the games and adds the highlights from the annotated
+tag's message body, or from `--notes FILE`; with neither it refuses, unless `--no-notes` is given.
+The release stays a draft until every file is uploaded, and a failed run deletes its draft.
 
 ## Injecting from a PC
 

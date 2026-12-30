@@ -26,7 +26,7 @@
  *
  * The bridge reads this table for the hint bar, the Cross no-op, the pending mark and the
  * toast-on-step decision (gtav_native_bridge_list_kind). Every SHELL_ROW_LIST row's action must be
- * listed; tests/test_list_kinds.py enforces that.
+ * listed; tests/runtime/test_list_kinds.py enforces that.
  */
 
 /* World / environment: change the world -> pick then apply. */

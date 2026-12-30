@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import struct
 
+from .hashes import one_at_a_time
+
 MAGIC = 0x52504637
 TAG_KEYED = 0x0FFEFFFF
 TAG_OPEN = 0x4E45504F
@@ -43,14 +45,7 @@ def toc_name_hash(name: str) -> int:
     data = toc_basename(name).encode("latin-1")
     if data.startswith(b'"'):
         data = data[1:].split(b'"', 1)[0]
-    value = 0
-    for byte in data:
-        value = (value + _fold(byte)) & 0xFFFFFFFF
-        value = (value + (value << 10)) & 0xFFFFFFFF
-        value ^= value >> 6
-    value = (value + (value << 3)) & 0xFFFFFFFF
-    value ^= value >> 11
-    return (value + (value << 15)) & 0xFFFFFFFF
+    return one_at_a_time(_fold(byte) for byte in data)
 
 
 def toc_index(name: str, size: int) -> int:

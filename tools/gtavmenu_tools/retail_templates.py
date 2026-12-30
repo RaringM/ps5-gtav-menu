@@ -33,7 +33,6 @@ import hashlib
 import json
 import os
 import struct
-import subprocess
 import tempfile
 import urllib.parse
 import zlib
@@ -41,8 +40,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from gtavmenu_tools import curl as curl_transfer
 from gtavmenu_tools import rpf7
 from gtavmenu_tools.custom_pack_schema import CONSOLE_ROOT
+from gtavmenu_tools.io import sha256_bytes
 
 KIND = "gtavmenu-retail-templates"
 SCHEMA_VERSION = 1
@@ -156,10 +157,6 @@ def load_manifest(path: Path | None = None) -> tuple[dict, list[Template]]:
     return doc, rows
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def sha256_path(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -204,7 +201,7 @@ Curl = Callable[[list[str]], bytes]
 
 def run_curl(args: list[str]) -> bytes:
     """One quiet, failing curl transfer (stdout); raises TemplateError with curl's exit code."""
-    result = subprocess.run(["curl", "-s", "--fail", *args], capture_output=True, timeout=900, check=False)
+    result = curl_transfer.run(args, timeout=900, check=False)
     if result.returncode:
         raise TemplateError(f"curl {' '.join(args[-1:])} failed (exit {result.returncode})")
     return result.stdout

@@ -15,7 +15,7 @@
 // records the value it found and leaves it alone. Entries are independent: one failure does not
 // skip the rest. No syscalls, no allocation, no stop.
 //
-// Header-only and free of SDK/game dependencies: tests/test_boot_pool_stub.py checks the
+// Header-only and free of SDK/game dependencies: tests/runtime/test_boot_pool_stub.py checks the
 // encoding and executes the stub on an x86-64 host against a synthetic config map.
 //
 // Code at `cave`:

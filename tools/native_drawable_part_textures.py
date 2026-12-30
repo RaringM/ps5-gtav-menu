@@ -19,6 +19,7 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.resource_view import SYS, Resource  # noqa: E402
 
 GFX = 0x60000000
@@ -50,7 +51,7 @@ def part_dictionary(fragment: bytes, max_size: int | None, templates: Path | Non
 def graft(part: bytes, ptd: bytes) -> tuple[bytes, dict]:
     """The part .pft with the .ptd embedded in its main drawable's shader group."""
     import native_drawable_dictionary as ndd
-    import resource_page_layout as layout
+    from gtavmenu_tools.resources import page_layout as layout
 
     r = Resource(part)
     sys_flags, gfx_flags = struct.unpack_from("<II", part, 8)
@@ -128,6 +129,7 @@ def check(out: bytes, textures) -> None:
         raise GraftError("readback: page info counts")
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", type=Path, required=True, help="converted part (.partial.pft, before LODs)")

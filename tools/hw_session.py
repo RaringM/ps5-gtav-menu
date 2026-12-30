@@ -64,6 +64,7 @@ import pack_notes  # noqa: E402
 import upload_runtime_pack as upr  # noqa: E402
 from gtavmenu_tools import runtime_pack  # noqa: E402
 from gtavmenu_tools.host_paths import build_dir  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.proc_records import is_alive, process_start, stop_record  # noqa: E402
 
 PACKS = build_dir(ROOT) / "custom-assets"  # GTAV_HOST_BUILD_DIR selects candidate pack inputs.
@@ -187,7 +188,7 @@ def load_plan(path: Path) -> dict:
 
 
 def plan_name(path: Path) -> str:
-    """runs/hw-phasef-5/plan.json -> hw-phasef-5 (a plan named otherwise: its file stem)."""
+    """hw-plans/hw-phasef-5/plan.json -> hw-phasef-5 (a plan named otherwise: its file stem)."""
     name = path.resolve().parent.name if path.name == "plan.json" else path.stem
     if not NAME.match(name):
         raise PlanError(f"{path}: the plan's directory name {name!r} is no usable session name")
@@ -318,7 +319,7 @@ def write_active(data: dict, path: Path | None = None) -> None:
     path = path or ACTIVE_FILE
     with active_record_lock(path):
         temp = path.with_suffix(".tmp")
-        temp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        write_json(temp, data, indent=1)
         temp.replace(path)
 
 

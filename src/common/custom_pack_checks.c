@@ -664,8 +664,8 @@ const char* gtav_custom_pack_audio_rel_check(const uint8_t* rel, size_t size,
 // lane's own strings name the gate that refused (kept in the klog and `menu-ctl.sh pack-notes`);
 // this table turns them into what the player can do about it. First match wins: `exact` entries
 // match the whole text (stage names that are substrings of other refusals), the rest any substring,
-// so specific entries come before the generic tail. tests/test_custom_pack_checks.py keeps every
-// refusal string in src/module/features/custom_*.inc on the load path covered.
+// so specific entries come before the generic tail. tests/runtime/test_custom_pack_checks.py keeps
+// every refusal string in src/module/features/custom_*.inc on the load path covered.
 static const struct {
   const char* match;
   int exact;

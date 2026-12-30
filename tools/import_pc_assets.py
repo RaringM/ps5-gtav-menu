@@ -16,15 +16,20 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from gtavmenu_tools import asset_formats, asset_metadata, asset_textures, hashes
-from gtavmenu_tools import custom_pack_schema as package_io
-from gtavmenu_tools.asset_formats import (
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import asset_formats, asset_metadata, asset_textures, hashes  # noqa: E402
+from gtavmenu_tools import custom_pack_schema as package_io  # noqa: E402
+from gtavmenu_tools.asset_formats import (  # noqa: E402
     AssetError,
     Limits,
     RpfMember,
@@ -35,7 +40,7 @@ from gtavmenu_tools.asset_formats import (
     rpf_members,
     safe_name,
 )
-from gtavmenu_tools.asset_textures import inspect_legacy_dictionary
+from gtavmenu_tools.asset_textures import inspect_legacy_dictionary  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024 * 1024

@@ -2,7 +2,7 @@
 """Zero non-finite texture coordinates in an imported PC vehicle fixture.
 
 The Gta5KoRn pack's gmt400 (Chevrolet Suburban) stores NaN in TexCoord1 of some vertices. The
-converter's mesh gate (tools/pc_mesh_buffers.py inspect_float_stream) refuses every
+converter's mesh gate (tools/gtavmenu_tools/resources/pc_mesh_buffers.py inspect_float_stream) refuses every
 non-finite vertex scalar ("mesh TexCoord1 contains a non-finite scalar at vertex N"), so every step
 that reads the mesh stops. A NaN texture coordinate draws nothing meaningful on PC either (the sampler
 gets NaN). This tool runs the converter's own geometry walk (skeletons stage, read-only, reviewed
@@ -32,10 +32,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import pc_mesh_buffers as mesh  # noqa: E402
 from gtavmenu_tools.asset_formats import decode_resource  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.host_paths import build_dir  # noqa: E402
-from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
+from gtavmenu_tools.resources import pc_mesh_buffers as mesh  # noqa: E402
+from gtavmenu_tools.vehicle_repair_inputs import FixtureError, RepairError, copy_fixture, validate_fixture  # noqa: E402
 from repair_pc_triangle_counts import probe_dir  # noqa: E402
 
 TEXCOORD = "TexCoord"
@@ -55,7 +57,7 @@ def sanitize(raw: bytes, count: int, stride: int, components: list, contract: di
                 if math.isfinite(scalar):
                     continue
                 if not component["semantic"].startswith(TEXCOORD):
-                    raise SystemExit(f"non-finite {component['semantic']} at vertex {vertex}: no safe value")
+                    raise RepairError(f"non-finite {component['semantic']} at vertex {vertex}: no safe value")
                 struct.pack_into("<f", out, at + 4 * index, 0.0)
                 changes.append({"vertex": vertex, "semantic": component["semantic"], "scalar": index})
     return bytes(out), changes
@@ -88,7 +90,7 @@ def collect(fixture: Path, material_report: Path, probe_output: Path, templates:
     sys.argv = argv
     try:
         converter.main()
-    except SystemExit:
+    except (SystemExit, RepairError):  # the converter's exit, or a component without a safe value, ends the walk
         pass
     finally:
         sys.argv = saved
@@ -100,9 +102,10 @@ def verify_reencoded(blob: bytes, repaired: bytes) -> None:
     """Reopen the compressed output and require every byte of the repaired payload."""
     _, decoded = decode_resource(blob, 256 * 1024 * 1024)
     if decoded != repaired:
-        raise SystemExit("encoded resource does not preserve the repaired vertex streams")
+        raise RepairError("encoded resource does not preserve the repaired vertex streams")
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -165,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         "sourceFixtureManifestSha256": hashlib.sha256((args.fixture / "manifest.json").read_bytes()).hexdigest(),
         "streams": changes,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(
         json.dumps({"output": str(args.output), "streams": len(changes), "scalars": sum(c["scalars"] for c in changes)})
     )

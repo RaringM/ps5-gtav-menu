@@ -30,7 +30,7 @@ typedef struct {
   int count;
 } SandboxList;
 
-// Hardware 2026-10-04: leaving a loader-created nullfs mount inside GTA's sandbox until normal
+// On hardware, leaving a loader-created nullfs mount inside GTA's sandbox until normal
 // title teardown corrupted the sandbox walk. LncService descended through the retained namespace
 // into other system sandboxes, ShellUI lost /user/appmeta, then crashed and could not remount
 // /mnt/rnps. Keep every loader-created sandbox nullfs operation fail-closed until the loader owns

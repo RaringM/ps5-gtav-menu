@@ -47,6 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
 
 ITEM_TAG = re.compile(r"<Item\b[^>]*?/>|<Item\b[^>]*>|</Item>")
@@ -279,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         "files": files,
         **report,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), **report, "files": files}))
     return 0
 

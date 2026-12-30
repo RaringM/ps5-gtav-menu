@@ -1,7 +1,7 @@
 // Minigames -- fun "modes" (Riot, Meteor Shower, Storm, Inferno, Ragdoll, and the Phase-B
 // Blackout / Zombie Outbreak / Flood).
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features
 // (shares g_n / g_state / the invoke helpers / Vec3 / retask_peds_core). Not a standalone TU.
 //
 // A minigame is just a per-frame MODE feature, structurally identical to noclip: the toggle
@@ -17,7 +17,7 @@
 // runs the previous mode's cleanup (calm rioting peds, restore weather/lights) on the game
 // thread before starting the new one.
 //
-// Every mode's natives are now pinned in native_addresses_generated.h and live (Riot,
+// Every mode's natives are now pinned in native_addresses_<target>_generated.h and live (Riot,
 // Meteor, Storm, Inferno, Ragdoll, Blackout, Zombies; Flood is experimental).
 // minigame_natives_ready() is a defensive runtime gate: if any native a mode needs fails
 // to resolve on a given build its g_n.* field is 0, so the mode reports unavailable and the
@@ -58,7 +58,9 @@ static void minigame_set_active(int id) {
 // Turn off every minigame. Called from disable_all_features() (which also runs at init via
 // import_profile), so this MUST stay flag-only -- the driver does any native restore on the
 // game thread when it next sees the active id change.
-static void minigame_stop_all(void) { minigame_set_active(GTAV_MINIGAME_NONE); }
+static void minigame_stop_all(void) {
+  minigame_set_active(GTAV_MINIGAME_NONE);
+}
 
 #if GTAV_MENU_ENABLE_FRAME_HOOK
 // Are all natives a mode needs resolved? Defensive gate: if a native fails to resolve on a
@@ -77,7 +79,7 @@ static int minigame_natives_ready(int id) {
       return g_n.get_ped_nearby_peds && g_n.set_ped_to_ragdoll && g_n.player_ped_id;
     case GTAV_MINIGAME_BLACKOUT:
       return g_n.set_artificial_lights_state != 0;  // Phase B
-    case GTAV_MINIGAME_ZOMBIES:  // Phase B
+    case GTAV_MINIGAME_ZOMBIES:                     // Phase B
       return g_n.create_ped && g_n.request_model && g_n.has_model_loaded && g_n.get_entity_coords &&
              g_n.player_ped_id && g_n.task_combat_ped && g_n.set_ped_relationship_group_hash &&
              g_n.set_ped_combat_attributes && g_n.add_relationship_group &&
@@ -177,7 +179,7 @@ static int g_zombie_wave = 0;                          // 0 = not started; 1..N
 static int g_zombie_to_spawn = 0;                      // peds still to emit this wave
 static uint32_t g_zombie_kills = 0;                    // confirmed kills this session
 static int g_zombie_state = GTAV_ZOMBIE_STATE_IDLE;
-static uint32_t g_zombie_phase_ms = 0;                 // wall-clock marker (intermission/gameover)
+static uint32_t g_zombie_phase_ms = 0;  // wall-clock marker (intermission/gameover)
 
 // xorshift32: cheap deterministic scatter for explosion/fire offsets (no libm -- the payload
 // does not link -lm, so sinf/cosf/rand are out).
@@ -365,9 +367,9 @@ static void minigame_zombie_spawn(void) {
     --batch;
     const int kind = zombie_pick_kind(g_zombie_wave);
     // CREATE_PED(pedType 4 = CIVMALE, model, x, y, z, heading, isNetwork=0, scriptHostPed=0).
-    int zped = invoke_return<int>(g_n.create_ped, 4, (int)GTAV_ZOMBIE_MODEL,
-                                  c.x + minigame_offset(14.0f), c.y + minigame_offset(14.0f), c.z,
-                                  0.0f, 0, 0);
+    int zped =
+        invoke_return<int>(g_n.create_ped, 4, (int)GTAV_ZOMBIE_MODEL, c.x + minigame_offset(14.0f),
+                           c.y + minigame_offset(14.0f), c.z, 0.0f, 0, 0);
     if (!zped) break;  // ped pool full -- stop this batch
     if (g_zombie_group && g_n.set_ped_relationship_group_hash)
       invoke_void(g_n.set_ped_relationship_group_hash, zped, g_zombie_group);

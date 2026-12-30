@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included by custom_rpf.inc inside the
+// Source fragment of custom_packs.cpp, textually included by custom_rpf.inc inside the
 // CUSTOM_PACKS branch of the runtime pack lane: the engine lane or the engine-less shell.
 //
 // Pack `hide` rows: hide the stock map entities of one model inside a sphere for the session
@@ -31,7 +31,7 @@ static uint32_t remove_pack_hides() {
   int removed = 0;
   for (int i = 0; i < g_pack.hide_count; ++i) {
     if (!(g_pack_hides_applied & (1ull << i))) continue;
-    const uint32_t hash = pack_joaat(g_pack.hides[i].model);
+    const uint32_t hash = gtav_joaat(g_pack.hides[i].model);
     invoke_void(g_n.remove_model_hide, (float)g_pack.hides[i].x, (float)g_pack.hides[i].y,
                 (float)g_pack.hides[i].z, (float)g_pack.hides[i].radius, hash, 0);
     g_pack_hides_applied &= ~(1ull << i);
@@ -47,7 +47,7 @@ static uint32_t remove_pack_hides() {
 }
 
 // param = merged hide row, or GTAV_PACK_HIDE_REMOVE_ALL to undo every applied row.
-static uint32_t apply_pack_hide(uint32_t param) {
+uint32_t apply_pack_hide(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_PACK_HIDE;
   if (param == GTAV_PACK_HIDE_REMOVE_ALL) return remove_pack_hides();
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
@@ -72,7 +72,7 @@ static uint32_t apply_pack_hide(uint32_t param) {
   }
   if (!texture_action_is_stable_main_thread())
     return unavailable(action, "pack phase/thread gate refused");
-  const uint32_t hash = pack_joaat(g_pack.hides[row].model);
+  const uint32_t hash = gtav_joaat(g_pack.hides[row].model);
   invoke_void(g_n.create_model_hide, (float)g_pack.hides[row].x, (float)g_pack.hides[row].y,
               (float)g_pack.hides[row].z, (float)g_pack.hides[row].radius, hash, 1);
   g_pack_hides_applied |= 1ull << param;

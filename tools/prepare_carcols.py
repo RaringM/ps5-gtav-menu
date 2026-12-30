@@ -29,7 +29,7 @@ or light whose id collides with a retail one is therefore silently dropped. This
     of the 20 siren lamps (bones siren1..siren20) and the left/right head- and tail-lights to a group;
     --siren-lamps overrides the lamp assignment for one car (e.g. LLRR------------LRLR: '-' = unused).
     The engine lights a lamp on step `(elapsed_ms * timeMultiplier / (60000 / bpm)) % 32` when that step's
-    bit (first step = most significant bit) is set (vehicle-conversion-notes.md "Custom siren settings").
+    bit (first step = most significant bit) is set.
     --list-siren-presets prints the presets (SIREN_PRESETS);
   - <Wheels>: wheel items whose <wheelName> is not shipped (--ship-wheel, the pack's NAME.pdr drawables)
     are dropped, and a carcols left with no wheels loses its <Wheels> element (the worker refuses a
@@ -60,9 +60,18 @@ import sys
 import xml.dom.minidom
 from pathlib import Path
 
-from gtavmenu_tools import runtime_pack
-from gtavmenu_tools.asset_formats import Limits, gxt2_entries
-from gtavmenu_tools.hashes import joaat
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import runtime_pack  # noqa: E402
+from gtavmenu_tools.asset_formats import Limits, gxt2_entries  # noqa: E402
+from gtavmenu_tools.hashes import joaat  # noqa: E402
+
+
+class CarcolsError(ValueError):
+    """A carcols/carvariations input this tool refuses; main() prints the message and exits 1."""
+
 
 KIT_ITEM = re.compile(r"(<Kits>)(.*?)(</Kits>)", re.S)
 ITEM_ID = re.compile(r'<id value="(\d+)"\s*/>')
@@ -136,15 +145,15 @@ def relabel(item: str, prefix: str, counters: dict[str, int], texts: dict[int, s
     counters[slot] = counters.get(slot, 0) + 1
     key = f"{prefix}_{slot}_{counters[slot]}"
     if not LABEL_KEY.fullmatch(key) or len(key) > runtime_pack.NAME_MAX:
-        raise SystemExit(f"{model}: label key {key!r} is not [A-Za-z0-9_] of at most {runtime_pack.NAME_MAX}")
+        raise CarcolsError(f"{model}: label key {key!r} is not [A-Za-z0-9_] of at most {runtime_pack.NAME_MAX}")
     old = re.search(r"<modShopLabel>\s*([^<]*?)\s*</modShopLabel>|<modShopLabel\s*/>", item)
     if old is None:
-        raise SystemExit(f"{model}: visible mod has no <modShopLabel>")
+        raise CarcolsError(f"{model}: visible mod has no <modShopLabel>")
     text = texts.get(joaat(old.group(1) or ""), "")
     if not (LABEL_TEXT.fullmatch(text) and len(text) <= runtime_pack.NAME_MAX):
         text = part_name(model)
     if not (LABEL_TEXT.fullmatch(text) and len(text) <= runtime_pack.NAME_MAX):
-        raise SystemExit(f"{model}: no printable shop name of at most {runtime_pack.NAME_MAX} characters")
+        raise CarcolsError(f"{model}: no printable shop name of at most {runtime_pack.NAME_MAX} characters")
     return item.replace(old.group(0), f"<modShopLabel>{key}</modShopLabel>", 1), key, text
 
 
@@ -154,10 +163,10 @@ def pso_census(data: bytes, used: dict[str, set[int]]) -> None:
     while offset + 8 <= len(data):
         ident, length = data[offset : offset + 4], struct.unpack_from(">I", data, offset + 4)[0]
         if length < 8:
-            raise SystemExit(f"PSO section {ident!r} at {offset:#x} has length {length}")
+            raise CarcolsError(f"PSO section {ident!r} at {offset:#x} has length {length}")
         sections[ident], offset = offset, offset + length
     if not {b"PSIN", b"PMAP", b"PSCH"} <= sections.keys():
-        raise SystemExit("PSO carcols without PSIN/PMAP/PSCH sections")
+        raise CarcolsError("PSO carcols without PSIN/PMAP/PSCH sections")
     schema, base = {}, sections[b"PSCH"]
     for index in range(struct.unpack_from(">I", data, base + 8)[0]):
         name, where = struct.unpack_from(">Ii", data, base + 12 + index * 8)
@@ -174,7 +183,7 @@ def pso_census(data: bytes, used: dict[str, set[int]]) -> None:
         size, fields = schema[name]
         kind, field = fields[PSO_ID_FIELD]
         if size <= 0 or length % size or kind not in PSO_INTS:
-            raise SystemExit(f"PSO block {name:#x}: {length} bytes of {size}-byte items, id type {kind}")
+            raise CarcolsError(f"PSO block {name:#x}: {length} bytes of {size}-byte items, id type {kind}")
         fmt = PSO_INTS[kind]
         used[PSO_ID_ARRAYS[name]] |= {
             struct.unpack_from(fmt, data, start + i * size + field)[0] for i in range(length // size)
@@ -204,14 +213,14 @@ def check_ids(kind: str, ids: list[int], used: set[int] | None) -> None:
     """Light/siren ids are u8 keys (255 = append, unreferenceable); free per census or in GTAVMENU_IDS."""
     for value in ids:
         if not 0 <= value < 0xFF:
-            raise SystemExit(f"{kind} id {value} is outside 0-254 (u8 runtime key; 255 always appends)")
+            raise CarcolsError(f"{kind} id {value} is outside 0-254 (u8 runtime key; 255 always appends)")
         if used is None and value not in GTAVMENU_IDS:
-            raise SystemExit(
+            raise CarcolsError(
                 f"{kind} id {value} is outside the reserved {GTAVMENU_IDS.start}-{GTAVMENU_IDS.stop - 1} "
                 "range; pick one there or prove it free with --census (retail carcols)"
             )
         if used is not None and value in used:
-            raise SystemExit(f"{kind} id {value} collides with a retail {kind} id")
+            raise CarcolsError(f"{kind} id {value} collides with a retail {kind} id")
 
 
 def is_retail(kind: str, value: int, used: dict[str, set[int]] | None) -> bool:
@@ -243,7 +252,7 @@ def point(
             notes.append(f"{tag} {old}: retail {kind} id, kept")
             return match.group(0)
         if fallback is None:
-            raise SystemExit(f"{tag} {old} names no {kind} of the mod and no retail {kind}")
+            raise CarcolsError(f"{tag} {old} names no {kind} of the mod and no retail {kind}")
         notes.append(f"{tag} {old}: names no {kind} of the mod and no retail {kind} -> {fallback}")
         return f'<{tag} value="{fallback}" />'
 
@@ -280,7 +289,7 @@ def remap_sirens(
         found = ITEM_ID.search(item)
         old = int(found.group(1)) if found else None
         if old is None or old in mapping:
-            raise SystemExit(f"Sirens item {len(mapping) + 1}: missing or repeated <id value> ({old})")
+            raise CarcolsError(f"Sirens item {len(mapping) + 1}: missing or repeated <id value> ({old})")
         mapping[old] = first_id + len(mapping)
         out.append(body[last:start] + item.replace(found.group(0), f'<id value="{mapping[old]}" />', 1))
         last = end
@@ -351,7 +360,7 @@ SIREN_NAME = re.compile(r"[ -~]{1,63}")
 def siren_pattern(value: object) -> int:
     """32-bit sequencer of a group pattern: '1'/'0' steps (first step = bit 31) or an int / '0x..'."""
     if isinstance(value, bool):
-        raise SystemExit("siren pattern must be 32 steps of 1/0 or a 32-bit number")
+        raise CarcolsError("siren pattern must be 32 steps of 1/0 or a 32-bit number")
     if isinstance(value, int):
         number = value
     elif isinstance(value, str) and value.lower().startswith("0x"):
@@ -359,50 +368,50 @@ def siren_pattern(value: object) -> int:
     elif isinstance(value, str):
         steps = value.replace(" ", "").replace("_", "")
         if len(steps) != 32 or set(steps) - {"0", "1"}:
-            raise SystemExit(f"siren pattern {value!r}: want 32 steps of 1/0 (first step first)")
+            raise CarcolsError(f"siren pattern {value!r}: want 32 steps of 1/0 (first step first)")
         number = int(steps, 2)
     else:
-        raise SystemExit("siren pattern must be 32 steps of 1/0 or a 32-bit number")
+        raise CarcolsError("siren pattern must be 32 steps of 1/0 or a 32-bit number")
     if not 0 <= number <= 0xFFFFFFFF:
-        raise SystemExit(f"siren pattern {value!r} does not fit 32 bits")
+        raise CarcolsError(f"siren pattern {value!r} does not fit 32 bits")
     return number
 
 
 def _number(spec: dict, key: str, default: float, low: float, high: float) -> float:
     value = spec.get(key, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
-        raise SystemExit(f"siren spec {key}: want a number in {low}..{high}")
+        raise CarcolsError(f"siren spec {key}: want a number in {low}..{high}")
     return float(value)
 
 
 def siren_spec(spec: dict, lamps: str | None = None) -> dict:
     """Checked, normalised spec: groups {key: (sequencer, 0xAARRGGBB, mode, speed, start)}, 20 lamp keys."""
     if not isinstance(spec, dict):
-        raise SystemExit("siren spec must be a JSON object")
+        raise CarcolsError("siren spec must be a JSON object")
     known = {"name", "bpm", "groups", "lamps", "head_lights", "tail_lights", "corona", "light_intensity"}
     if set(spec) - known - {"time_multiplier"}:
-        raise SystemExit(f"siren spec: unknown keys {sorted(set(spec) - known - {'time_multiplier'})}")
+        raise CarcolsError(f"siren spec: unknown keys {sorted(set(spec) - known - {'time_multiplier'})}")
     name = spec.get("name")
     if not isinstance(name, str) or not SIREN_NAME.fullmatch(name) or set(name) & set("<>&"):
-        raise SystemExit("siren spec name: 1-63 printable ASCII characters without <, > or &")
+        raise CarcolsError("siren spec name: 1-63 printable ASCII characters without <, > or &")
     bpm = spec.get("bpm")
     if isinstance(bpm, bool) or not isinstance(bpm, int) or not 1 <= bpm <= 6000:
-        raise SystemExit("siren spec bpm: an integer 1..6000 (one pattern step = 60000/bpm ms)")
+        raise CarcolsError("siren spec bpm: an integer 1..6000 (one pattern step = 60000/bpm ms)")
     groups = {}
     raw_groups = spec.get("groups")
     if not isinstance(raw_groups, dict) or not raw_groups:
-        raise SystemExit("siren spec groups: an object of lamp groups")
+        raise CarcolsError("siren spec groups: an object of lamp groups")
     for key, group in raw_groups.items():
         if not isinstance(key, str) or len(key) != 1 or key == "-" or not isinstance(group, dict):
-            raise SystemExit(f"siren spec group {key!r}: one-character key ('-' means unused) and an object")
+            raise CarcolsError(f"siren spec group {key!r}: one-character key ('-' means unused) and an object")
         if set(group) - {"pattern", "rgb", "mode", "speed", "start"}:
-            raise SystemExit(f"siren spec group {key}: unknown keys")
+            raise CarcolsError(f"siren spec group {key}: unknown keys")
         rgb = group.get("rgb")
         if not (isinstance(rgb, list) and len(rgb) == 3 and all(type(c) is int and 0 <= c <= 255 for c in rgb)):
-            raise SystemExit(f"siren spec group {key} rgb: [r, g, b], each 0..255")
+            raise CarcolsError(f"siren spec group {key} rgb: [r, g, b], each 0..255")
         mode = group.get("mode", "flash")
         if mode not in ("flash", "rotate"):
-            raise SystemExit(f"siren spec group {key} mode: flash or rotate")
+            raise CarcolsError(f"siren spec group {key} mode: flash or rotate")
         speed = _number(group, "speed", 12.0 if mode == "rotate" else 0.0, 0.0, 100.0)
         start = _number(group, "start", 0.0, -7.0, 7.0)
         colour = 0xFF000000 | rgb[0] << 16 | rgb[1] << 8 | rgb[2]
@@ -410,16 +419,16 @@ def siren_spec(spec: dict, lamps: str | None = None) -> dict:
     lamp_keys = list(lamps if lamps is not None else spec.get("lamps", ""))
     lamp_keys = ["-" if k is None else k for k in lamp_keys]
     if len(lamp_keys) != SIREN_LAMPS or any(k != "-" and k not in groups for k in lamp_keys):
-        raise SystemExit(f"siren lamps: {SIREN_LAMPS} group keys (siren1..siren20), '-' for an unused lamp")
+        raise CarcolsError(f"siren lamps: {SIREN_LAMPS} group keys (siren1..siren20), '-' for an unused lamp")
     sides = {}
     for key in ("head_lights", "tail_lights"):
         pair = spec.get(key, [None, None])
         if not (isinstance(pair, list) and len(pair) == 2 and all(k is None or k in groups for k in pair)):
-            raise SystemExit(f"siren spec {key}: [left, right] group keys or null")
+            raise CarcolsError(f"siren spec {key}: [left, right] group keys or null")
         sides[key] = [groups[k][0] if k else 0 for k in pair]
     corona = spec.get("corona", {})
     if not isinstance(corona, dict) or set(corona) - {"intensity", "size", "pull"}:
-        raise SystemExit("siren spec corona: {intensity, size, pull}")
+        raise CarcolsError("siren spec corona: {intensity, size, pull}")
     return {
         "name": name,
         "bpm": bpm,
@@ -522,12 +531,12 @@ def siren_item(spec: dict, siren_id: int) -> str:
 def load_siren_spec(preset: str | None, path: Path | None, lamps: str | None) -> dict:
     if preset is not None:
         if preset not in SIREN_PRESETS:
-            raise SystemExit(f"--siren-preset {preset}: one of {', '.join(SIREN_PRESETS)}")
+            raise CarcolsError(f"--siren-preset {preset}: one of {', '.join(SIREN_PRESETS)}")
         return siren_spec(SIREN_PRESETS[preset], lamps)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"--siren-spec {path}: {exc}") from exc
+        raise CarcolsError(f"--siren-spec {path}: {exc}") from exc
     return siren_spec(raw, lamps)
 
 
@@ -545,7 +554,7 @@ def put_sirens(carcols: str, variations: str, item: str, siren_id: int, notes: l
     else:
         carcols = carcols.replace("</Kits>", f"</Kits>\n  {replacement}", 1)
         if replacement not in carcols:
-            raise SystemExit("carcols has no </Lights> or </Kits> to place the Sirens item after")
+            raise CarcolsError("carcols has no </Lights> or </Kits> to place the Sirens item after")
 
     def one(match: re.Match) -> str:
         if match.group(1) == "0":
@@ -591,7 +600,7 @@ def keep_wheels(
     body, labels, out, last, counter = block.group(1), [], [], 0, 0
     types = wheel_types(body)
     if len(types) > WHEEL_TYPES:
-        raise SystemExit(f"<Wheels> has {len(types)} wheel types; the game has {WHEEL_TYPES}")
+        raise CarcolsError(f"<Wheels> has {len(types)} wheel types; the game has {WHEEL_TYPES}")
     kept = 0
     for index, (start, end, inner_start, inner_end) in enumerate(types):
         inner = body[inner_start:inner_end]
@@ -610,7 +619,9 @@ def keep_wheels(
                 counter += 1
                 key = f"{label_prefix}_WHEEL_{counter}"
                 if not LABEL_KEY.fullmatch(key) or len(key) > runtime_pack.NAME_MAX:
-                    raise SystemExit(f"wheel label key {key!r} is not [A-Za-z0-9_] of at most {runtime_pack.NAME_MAX}")
+                    raise CarcolsError(
+                        f"wheel label key {key!r} is not [A-Za-z0-9_] of at most {runtime_pack.NAME_MAX}"
+                    )
                 old = re.search(r"<modShopLabel>\s*([^<]*?)\s*</modShopLabel>|<modShopLabel\s*/>", wheel)
                 text = texts.get(joaat(old.group(1) or "")) if old else None
                 if not (text and LABEL_TEXT.fullmatch(text) and len(text) <= runtime_pack.NAME_MAX):
@@ -646,7 +657,7 @@ def livery_labels(
                 return item.group(0)
             new = f"{prefix}_LIV_{len(labels) + 1}"
             if not LABEL_KEY.fullmatch(new) or len(new) > runtime_pack.NAME_MAX:
-                raise SystemExit(f"livery label key {new!r} is not [A-Za-z0-9_] of at most {runtime_pack.NAME_MAX}")
+                raise CarcolsError(f"livery label key {new!r} is not [A-Za-z0-9_] of at most {runtime_pack.NAME_MAX}")
             labels.append((new, text))
             return f"<Item>{new}</Item>"
 
@@ -656,6 +667,13 @@ def livery_labels(
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except CarcolsError as error:
+        raise SystemExit(str(error)) from None
+
+
+def _main(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--carcols", type=Path, required=True)
     parser.add_argument("--variations", type=Path, required=True)

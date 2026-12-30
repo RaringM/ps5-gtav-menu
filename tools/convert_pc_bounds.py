@@ -51,8 +51,9 @@ from collections import Counter  # noqa: E402
 from collections.abc import Sequence  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
 
-from gtavmenu_tools.asset_formats import AssetError, decode_resource  # noqa: E402
+from gtavmenu_tools.asset_formats import AssetError, align_up, decode_resource, next_pow2  # noqa: E402
 from gtavmenu_tools.bounds import View, composite_info  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.meta_resource import stored_deflate  # noqa: E402
 from make_pmap import PAGE_FIELDS, flags_for_pages, page_sizes  # noqa: E402
 
@@ -804,11 +805,7 @@ def _walk_paths(bound: Bound, path: str):
 
 
 def _align(value: int, align: int = 16) -> int:
-    return (value + align - 1) & ~(align - 1)
-
-
-def _pow2(value: int) -> int:
-    return 1 << max(0, (value - 1).bit_length())
+    return align_up(value, align)
 
 
 def _page_caps(nibble: int) -> dict[int, int]:
@@ -839,7 +836,7 @@ def _place(objects: list[tuple[str, int]], caps: dict[int, int]) -> tuple[dict[s
     where: dict[str, tuple[int, int]] = {first: (0, 0)}
 
     def open_page(need: int) -> int:
-        size = max(PAGE_MIN, _pow2(need))
+        size = max(PAGE_MIN, next_pow2(need))
         while size in caps and sum(1 for page in pages if page[0] == size) >= caps[size]:
             size *= 2
         if size not in caps or size > PAGE_MAX:
@@ -1455,7 +1452,7 @@ def main(argv: list[str] | None = None, default_tags: dict[int, int] | None = No
             print(json.dumps({k: v for k, v in report.items() if k != "summary"}))
             _write(args.output, out, args.force)
             if args.report:
-                args.report.write_text(json.dumps(report, indent=1) + "\n")
+                write_json(args.report, report, indent=1)
             print(f"wrote {args.output} ({len(out)} bytes)")
         elif args.command == "translate":
             source = decode(args.file.read_bytes())
@@ -1489,7 +1486,7 @@ def main(argv: list[str] | None = None, default_tags: dict[int, int] | None = No
             print(json.dumps({k: v for k, v in report.items() if k not in ("summary", "notes", "geometry")}))
             _write(args.output, out, args.force)
             if args.report:
-                args.report.write_text(json.dumps(report, indent=1) + "\n")
+                write_json(args.report, report, indent=1)
             print(f"wrote {args.output} ({len(out)} bytes, {report['children']} children)")
         elif args.command == "probe":
             for z, label in probe(decode(args.file.read_bytes()), args.x, args.y)[: args.limit]:

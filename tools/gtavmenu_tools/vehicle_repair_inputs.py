@@ -9,10 +9,15 @@ import stat
 from pathlib import Path, PurePosixPath
 
 from .asset_formats import Limits, safe_name
+from .errors import ToolError
 
 
 class FixtureError(ValueError):
     """The supplied repair fixture is not a bounded, self-contained file tree."""
+
+
+class RepairError(ToolError):
+    """Fixture data a repair tool refuses to repair; its main() prints the message and exits 1."""
 
 
 def _no_links(path: Path) -> None:

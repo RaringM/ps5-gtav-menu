@@ -23,24 +23,28 @@ import struct
 import sys
 from pathlib import Path
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
+from gtavmenu_tools.hashes import one_at_a_time  # noqa: E402
+
 MAGIC = b"2TXG"
 
 
+class Gxt2Error(ToolError):
+    """A GXT2 table this tool refuses to write or read; main() prints the message and exits 1."""
+
+
 def label_hash(key: str) -> int:
-    value = 0
-    for byte in key.lower().replace("\\", "/").encode("utf-8"):
-        value = (value + byte) & 0xFFFFFFFF
-        value = (value + (value << 10)) & 0xFFFFFFFF
-        value ^= value >> 6
-    value = (value + (value << 3)) & 0xFFFFFFFF
-    value ^= value >> 11
-    return (value + (value << 15)) & 0xFFFFFFFF
+    return one_at_a_time(key.lower().replace("\\", "/").encode("utf-8"))
 
 
 def build(entries: dict[str, str]) -> bytes:
     rows = sorted((label_hash(k), v.encode("utf-8") + b"\0") for k, v in entries.items())
     if len({h for h, _ in rows}) != len(rows):
-        raise SystemExit("label hash collision")
+        raise Gxt2Error("label hash collision")
     table_end = 8 + 8 * len(rows) + 8
     offsets, cursor = [], table_end
     for _, text in rows:
@@ -55,17 +59,18 @@ def build(entries: dict[str, str]) -> bytes:
 
 def parse(blob: bytes) -> dict[int, str]:
     if blob[:4] != MAGIC:
-        raise SystemExit("not a GXT2 file")
+        raise Gxt2Error("not a GXT2 file")
     (count,) = struct.unpack_from("<I", blob, 4)
     rows = [struct.unpack_from("<II", blob, 8 + 8 * i) for i in range(count)]
     trailer = 8 + 8 * count
     if blob[trailer : trailer + 4] != MAGIC:
-        raise SystemExit("missing GXT2 trailer")
+        raise Gxt2Error("missing GXT2 trailer")
     if [h for h, _ in rows] != sorted(h for h, _ in rows):
-        raise SystemExit("entries are not sorted by hash")
+        raise Gxt2Error("entries are not sorted by hash")
     return {h: blob[o : blob.index(b"\0", o)].decode("utf-8") for h, o in rows}
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--entry", action="append", default=[], metavar="KEY=TEXT")

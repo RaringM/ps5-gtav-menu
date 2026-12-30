@@ -1,6 +1,7 @@
 // session.inc -- session / story-flow one-shots.
 //
-// "Skip Prologue" (GTAV_MENU_ENABLE_PROLOGUE_SKIP, default off). GTA V's story
+// "Skip Prologue": always built and reached by a mailbox ACTIVATE_ACTION (146); only its menu row
+// needs GTAV_MENU_ENABLE_PROLOGUE_SKIP (default off). GTA V's story
 // flow-controller decides whether to launch the North Yankton prologue by reading a
 // SAVED SCRIPT GLOBAL -- the per-mission completion array Global.f_9092.f_330[53]
 // (flow mission 53 = "prologue1"): `if (f_330[53]) { node done; return; } else
@@ -24,7 +25,7 @@
 //
 // The exact gate f_330[53] is one of a DIFF-DERIVED candidate set (GTAV_PROLOGUE_GLOBAL_-
 // CANDIDATES: the 5 flow-completion flags the prologue flips 0->1 on completion, pinned by a
-// live before/after global dump; see anchors.json). The armed worker stamps ALL of them,
+// live before/after global dump; see anchors-<target>.json). The armed worker stamps ALL of them,
 // replicating the post-prologue flag state -- so we don't need to know which single index is
 // THE gate, and writing the full set is the semantically-correct "prologue done".
 //
@@ -48,5 +49,6 @@ static uint32_t skip_prologue() {
     return ok(action, "prologue skip ARMED -- now exit to main menu and reload Story to apply");
   }
 #endif
-  return unavailable(action, "skip prologue not built (needs SCRIPT_GLOBALS + GTAV_PROLOGUE_GLOBAL_INDEX)");
+  return unavailable(action,
+                     "skip prologue not built (needs SCRIPT_GLOBALS + GTAV_PROLOGUE_GLOBAL_INDEX)");
 }

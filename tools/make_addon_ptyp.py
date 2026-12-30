@@ -17,15 +17,21 @@ from __future__ import annotations
 
 import argparse
 import struct
+import sys
 import zlib
 from collections.abc import Callable
 from pathlib import Path
 
-from gtavmenu_tools import rpf7
-from gtavmenu_tools.hashes import joaat
-from gtavmenu_tools.meta_resource import stored_deflate
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
 
-__all__ = ["build", "collision_problem", "main", "stored_deflate"]
+from gtavmenu_tools import rpf7  # noqa: E402
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
+from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.meta_resource import stored_deflate  # noqa: E402
+
+__all__ = ["PtypError", "build", "collision_problem", "main", "stored_deflate"]
 
 NAME_OFFSET, ASSET_OFFSET, TXD_OFFSET = 0x1F8, 0x210, 0x1FC
 FLAGS_OFFSET, PHYSICS_OFFSET = 0x1AC, 0x208  # CBaseArchetypeDef +0x0c flags, +0x68 physicsDictionary
@@ -35,6 +41,10 @@ DEFAULT_OLD_NAME = "prop_mk_transform_thruster"
 
 # (spec "NAME=ARCHIVE:PATH") -> (name, stored, system flags, graphics flags, payload); developer hook.
 RetailMember = Callable[[str], tuple[str, bytes, int, int, bytes]]
+
+
+class PtypError(ToolError):
+    """A template or archetype this tool refuses; main() prints the message and exits 1."""
 
 
 def collision_problem(payload: bytes) -> str | None:
@@ -69,7 +79,7 @@ def _def_from(payload: bytearray, source: bytes, archetype: str, label: str) -> 
         None,
     )
     if base is None:
-        raise SystemExit(f"{archetype} (name == assetName) not found in {label}")
+        raise PtypError(f"{archetype} (name == assetName) not found in {label}")
     template = NAME_OFFSET - 0x58
     payload[template + 0x08 : template + 0x58] = retail[base + 0x08 : base + 0x58]
     struct.pack_into("<I", payload, template + 0x68, struct.unpack_from("<I", retail, base + 0x68)[0])
@@ -98,10 +108,10 @@ def build(
     old, new = joaat(old_name), joaat(new_name)
     payload = bytearray(raw)
     if len(payload) < ASSET_OFFSET + 4:
-        raise SystemExit("template payload is too small for a one-archetype typ")
+        raise PtypError("template payload is too small for a one-archetype typ")
     for offset in (NAME_OFFSET, ASSET_OFFSET):
         if struct.unpack_from("<I", payload, offset)[0] != old:
-            raise SystemExit(f"payload +{offset:#x} is not joaat({old_name})")
+            raise PtypError(f"payload +{offset:#x} is not joaat({old_name})")
         struct.pack_into("<I", payload, offset, new)
     if def_from:
         _def_from(payload, def_from[0], def_from[1], def_from[2])
@@ -123,17 +133,18 @@ def build(
         struct.pack_into("<f", payload, 0x1F0, radius)
     problem = collision_problem(bytes(payload))
     if problem and not allow_no_collision:
-        raise SystemExit(f"{new_name}: {problem}")
+        raise PtypError(f"{new_name}: {problem}")
     if bytes(payload).count(struct.pack("<I", old)):
-        raise SystemExit("old name hash still present elsewhere in the payload")
+        raise PtypError("old name hash still present elsewhere in the payload")
     version = ((sys_flags >> 28) << 4) | (gfx_flags >> 28)
     resource = struct.pack("<4sIII", b"RSC7", version, sys_flags, gfx_flags) + stored_deflate(bytes(payload))
     check = zlib.decompressobj(-15)
     if check.decompress(resource[16:]) != bytes(payload) or not check.eof:
-        raise SystemExit("readback mismatch")
+        raise PtypError("readback mismatch")
     return resource
 
 
+@exit_on_tool_error
 def main(
     argv: list[str] | None = None, *, retail_member: RetailMember | None = None, default_source: str | None = None
 ) -> int:

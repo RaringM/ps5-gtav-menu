@@ -78,6 +78,7 @@ from gtavmenu_tools import runtime_pack as rp  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, Limits, rpf_header, rpf_members  # noqa: E402
 from gtavmenu_tools.asset_metadata import parse_xml  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.ymap import MOD_LIMITS, ModArchive, label_name, read_ymap, scan_mod_archive  # noqa: E402
 
 SCHEMA = "gtavmenu-mapmod-plan-v1"
@@ -624,12 +625,8 @@ def _world_groups(a: Analysis, sources: list[str], opts: Options) -> tuple[list[
     return groups, limit
 
 
-def default_plan(a: Analysis, opts: Options) -> dict:
-    notes: list[str] = []
-    packs: list[dict] = []
-    translate = opts.translate
-    props_id = opts.props_id or role_id(opts.pack_id, "props")
-    # Interiors: placed, named MLOs of an archive mod.
+def _plan_interiors(a: Analysis, opts: Options, notes: list[str]) -> list[int]:
+    """The placed, named MLOs of an archive mod that become interiors; notes say why the others do not."""
     interior_keys = []
     for key in sorted(a.mlos, key=lambda k: a.mlo_names.get(k, "")):
         label = a.mlo_names.get(key) or f"0x{key:08x}"
@@ -645,90 +642,114 @@ def default_plan(a: Analysis, opts: Options) -> dict:
             notes.append(f"MLO {label}: interiors convert from a dlc.rpf only (convert_pc_mlo)")
         elif not a.index.archetypes:
             notes.append(f"MLO {label}: interiors need an archetype index (--archetype-index)")
-        elif any(translate):
+        elif any(opts.translate):
             raise MapModError(
                 "--translate cannot move interiors (convert_pc_mlo keeps the mod's placement): add --no-interiors"
             )
         else:
             interior_keys.append(key)
-    mlo_stems = set(a.mlo_names.values())
-    # World: every map with a convertible CEntityDef.
+    return interior_keys
+
+
+def _world_sources(a: Analysis, opts: Options, notes: list[str]) -> list[str]:
+    """The maps with a convertible CEntityDef; notes say what the others hold."""
     sources = []
     ext = uses_external(a, opts)
     for label, _ymap in a.maps:
         own = set(a.convertible) if opts.tools.get("models") else set()
-        plan = simulate_maps(a, [label], own, prefix="gmsim", max_entities=4096, translate=translate, external=ext)
+        plan = simulate_maps(a, [label], own, prefix="gmsim", max_entities=4096, translate=opts.translate, external=ext)
         if plan.maps:
             sources.append(label)
         else:
             what = ", ".join(item.split(": ", 1)[-1] for item in plan.map_data) or "no convertible entity"
             notes.append(f"{label.rsplit('/', 1)[-1]}: no world map ({what})")
-    if sources:
-        groups, limit = _world_groups(a, sources, opts)
-        for g, group in enumerate(groups):
-            pid = opts.pack_id if g == 0 else role_id(opts.pack_id, f"{g + 1}")
-            s = slug(pid)
-            own = placed_own(a, group)
-            models = None
-            if own and opts.tools.get("models"):
-                models = {
-                    "typ": short("gm_" + s, 40),
-                    "select": "placed" if len(groups) == 1 else sorted(a.names[k] for k in own),
-                    "renameTxd": [],
-                    "lights": True,
-                }
-            elif own:
-                notes.append(f"{len(own)} own models placed by the maps need the model converter (left out)")
-            prefix = short("gmymap_" + s, 41)
-            sim = simulate_maps(
-                a,
-                group,
-                set(own) if models else set(),
-                prefix=prefix,
-                max_entities=limit,
-                translate=translate,
-                external=ext,
-            )
-            places = []
-            for source in dict.fromkeys(m.source for m in sim.maps):
-                parts = [m for m in sim.maps if m.source == source]
-                point = convert_ymap.default_place([p for m in parts for p in m.positions])
-                stem = source.rsplit("/", 1)[-1].rsplit(".ymap", 1)[0]
-                text = opts.name if len(sim.maps) == len(parts) else f"{opts.name}: {stem}"
-                places.append(opts.map_teleports.get(source_key(source)) or format_place(point, text))
-            maps = {
-                "sources": "all" if len(groups) == 1 else group,
-                "prefix": prefix,
-                "maxEntities": limit,
-                "maxRetailTyps": rp.TYP_MAX - (1 if models else 0),
-                "places": places,
+    return sources
+
+
+def _map_places(opts: Options, sim) -> list[str]:
+    """One place per source map of a world pack: its --map-teleport, else the default place of its entities."""
+    places = []
+    for source in dict.fromkeys(m.source for m in sim.maps):
+        parts = [m for m in sim.maps if m.source == source]
+        point = convert_ymap.default_place([p for m in parts for p in m.positions])
+        stem = source.rsplit("/", 1)[-1].rsplit(".ymap", 1)[0]
+        text = opts.name if len(sim.maps) == len(parts) else f"{opts.name}: {stem}"
+        places.append(opts.map_teleports.get(source_key(source)) or format_place(point, text))
+    return places
+
+
+def _world_packs(a: Analysis, opts: Options, sources: list[str], props_id: str, notes: list[str]) -> list[dict]:
+    """The world packs: the source maps in groups that fit a pack, each with its places and own models."""
+    ext = uses_external(a, opts)
+    groups, limit = _world_groups(a, sources, opts)
+    packs = []
+    for g, group in enumerate(groups):
+        pid = opts.pack_id if g == 0 else role_id(opts.pack_id, f"{g + 1}")
+        s = slug(pid)
+        own = placed_own(a, group)
+        models = None
+        if own and opts.tools.get("models"):
+            models = {
+                "typ": short("gm_" + s, 40),
+                "select": "placed" if len(groups) == 1 else sorted(a.names[k] for k in own),
+                "renameTxd": [],
+                "lights": True,
             }
-            if ext and (
-                (a.ext.kind == "pack" and placed_external(a, group))
-                or (opts.tools.get("models") and any(k in a.ext.convertible for k in placed_external(a, group)))
-            ):
-                maps["archetypesFrom"] = a.ext.pack_id or props_id
-            packs.append(
-                {
-                    "id": pid,
-                    "role": "world",
-                    "archive": short("gmymap_" + s, 59) + ".rpf",
-                    "description": f"{opts.name}: map" if len(groups) == 1 else f"{opts.name}: map part {g + 1}",
-                    "maps": maps,
-                    "models": models,
-                    "bounds": [],
-                    "drawn": [],
-                    "places": [],
-                }
-            )
-    # Interior packs: at most 8 MLOs each.
-    world_own = {
+        elif own:
+            notes.append(f"{len(own)} own models placed by the maps need the model converter (left out)")
+        prefix = short("gmymap_" + s, 41)
+        sim = simulate_maps(
+            a,
+            group,
+            set(own) if models else set(),
+            prefix=prefix,
+            max_entities=limit,
+            translate=opts.translate,
+            external=ext,
+        )
+        places = _map_places(opts, sim)
+        maps = {
+            "sources": "all" if len(groups) == 1 else group,
+            "prefix": prefix,
+            "maxEntities": limit,
+            "maxRetailTyps": rp.TYP_MAX - (1 if models else 0),
+            "places": places,
+        }
+        if ext and (
+            (a.ext.kind == "pack" and placed_external(a, group))
+            or (opts.tools.get("models") and any(k in a.ext.convertible for k in placed_external(a, group)))
+        ):
+            maps["archetypesFrom"] = a.ext.pack_id or props_id
+        packs.append(
+            {
+                "id": pid,
+                "role": "world",
+                "archive": short("gmymap_" + s, 59) + ".rpf",
+                "description": f"{opts.name}: map" if len(groups) == 1 else f"{opts.name}: map part {g + 1}",
+                "maps": maps,
+                "models": models,
+                "bounds": [],
+                "drawn": [],
+                "places": [],
+            }
+        )
+    return packs
+
+
+def _world_own(a: Analysis, packs: list[dict], sources: list[str]) -> set[int]:
+    """The own archetypes the world packs with models convert."""
+    return {
         k
         for p in packs
         if p["models"]
         for k in placed_own(a, sources if p["maps"]["sources"] == "all" else p["maps"]["sources"])
     }
+
+
+def _interior_packs(a: Analysis, opts: Options, interior_keys: list[int], world_own: set[int], notes) -> list:
+    """Interior packs of at most 8 MLOs each; models the world packs convert already are not converted again."""
     world_txds = {a.txd[k] for k in world_own if a.txd.get(k)}
+    out = []
     for g in range(0, len(interior_keys), rp.MAP_MAX):
         keys = interior_keys[g : g + rp.MAP_MAX]
         pid = role_id(opts.pack_id, "int" if g == 0 else f"int{g // rp.MAP_MAX + 1}")
@@ -757,7 +778,7 @@ def default_plan(a: Analysis, opts: Options) -> dict:
                     bounds.append({"member": f"{name}.pbn", "sources": [name]})
                 else:
                     notes.append(f"{name}.ybn (interior collision) needs the bounds converter (left out)")
-        packs.append(
+        out.append(
             {
                 "id": pid,
                 "role": "interior",
@@ -771,7 +792,12 @@ def default_plan(a: Analysis, opts: Options) -> dict:
                 "places": [],
             }
         )
-    # Exterior collision rows: every .ybn not named like an MLO (those are MLO-local).
+    return out
+
+
+def _exterior_rows(a: Analysis, opts: Options, notes: list[str]) -> list[dict]:
+    """Exterior collision rows: every .ybn not named like an MLO (those are MLO-local), largest first."""
+    mlo_stems = set(a.mlo_names.values())
     exterior = sorted(
         ((stem, size) for stem, (_label, size) in a.inv.stems(".ybn").items() if stem not in mlo_stems),
         key=lambda item: (-item[1], item[0]),
@@ -791,7 +817,11 @@ def default_plan(a: Analysis, opts: Options) -> dict:
         rows.append({"sources": [s for s, _ in group]})
     else:
         rows = [{"sources": [stem]} for stem, _ in exterior]
-    # Drawn collision rows (opt-in): own models whose collision the model route drops, or all.
+    return rows
+
+
+def _drawn_collision(a: Analysis, opts: Options, packs: list[dict], sources: list[str], notes: list[str]) -> list:
+    """Drawn collision rows (opt-in): own models whose collision the model route drops, or all."""
     drawn = []
     if opts.drawn != "none" and packs and packs[0]["role"] == "world":
         if not opts.tools.get("collision"):
@@ -822,8 +852,12 @@ def default_plan(a: Analysis, opts: Options) -> dict:
                     f"drawn collision: the archetypes of pack {a.ext.pack_id} get none (their models are not here: "
                     "give their mod with --archetypes-from to build the props pack and the rows together)"
                 )
-    if opts.drawn != "none" and interior_keys:
-        notes.append("drawn collision covers world maps only; interior models keep no collision of their own")
+    return drawn
+
+
+def _attach_collision(packs: list[dict], drawn: list, rows: list[dict], notes: list[str]) -> list[dict]:
+    """Put the drawn rows into their world packs and the bounds rows into the first world pack while
+    each has room; return the bounds rows left over."""
     world = next((p for p in packs if p["role"] == "world"), None)
     if world is None and rows:
         notes.append(f"{len(rows)} collision rows: no world map to attach them to; they go into collision packs")
@@ -850,6 +884,12 @@ def default_plan(a: Analysis, opts: Options) -> dict:
             taken += 1
         else:
             leftover.append(row)
+    return leftover
+
+
+def _collision_packs(opts: Options, leftover: list[dict]) -> list[dict]:
+    """Collision packs of at most 8 bounds rows each for the rows no world pack had room for."""
+    packs = []
     for g in range(0, len(leftover), rp.BOUNDS_MAX):
         pid = role_id(opts.pack_id, "col" if g == 0 else f"col{g // rp.BOUNDS_MAX + 1}")
         chunk = leftover[g : g + rp.BOUNDS_MAX]
@@ -869,7 +909,12 @@ def default_plan(a: Analysis, opts: Options) -> dict:
                 "places": [],
             }
         )
-    # Another mod's props the maps place: one props pack (typ + models + textures), listed last.
+    return packs
+
+
+def _props_packs(a: Analysis, opts: Options, sources: list[str], props_id: str, notes: list[str]) -> list[dict]:
+    """The props pack (typ, models, textures) of another mod's props the maps place, if any."""
+    packs = []
     if a.ext is not None and a.ext.kind == "mod" and a.ext_keys:
         placed = placed_external(a, sources)
         keys = [k for k in placed if k in a.ext.convertible]
@@ -900,7 +945,11 @@ def default_plan(a: Analysis, opts: Options) -> dict:
             )
     if a.ext is not None and not a.ext_keys:
         notes.append(f"--archetypes-from {a.ext.label()}: the maps place none of its archetypes")
-    # --teleport rows: on the first pack.
+    return packs
+
+
+def _apply_teleports(packs: list[dict], sources: list[str], opts: Options) -> None:
+    """Put the --teleport rows on the first pack and refuse a --map-teleport that names no map of the plan."""
     if opts.teleports:
         if not packs:
             raise MapModError("--teleport: the mod converts into no pack")
@@ -909,10 +958,28 @@ def default_plan(a: Analysis, opts: Options) -> dict:
     unknown = sorted(set(opts.map_teleports) - known)
     if unknown:
         raise MapModError(f"--map-teleport {unknown[0]}: not a map of this plan (a .ymap name or an interior map)")
+
+
+def default_plan(a: Analysis, opts: Options) -> dict:
+    """The default plan: world, interior, collision and props packs within the pack caps, and notes on
+    what it leaves out."""
+    notes: list[str] = []
+    props_id = opts.props_id or role_id(opts.pack_id, "props")
+    interior_keys = _plan_interiors(a, opts, notes)
+    sources = _world_sources(a, opts, notes)
+    packs = _world_packs(a, opts, sources, props_id, notes) if sources else []
+    packs += _interior_packs(a, opts, interior_keys, _world_own(a, packs, sources), notes)
+    rows = _exterior_rows(a, opts, notes)
+    drawn = _drawn_collision(a, opts, packs, sources, notes)
+    if opts.drawn != "none" and interior_keys:
+        notes.append("drawn collision covers world maps only; interior models keep no collision of their own")
+    packs += _collision_packs(opts, _attach_collision(packs, drawn, rows, notes))
+    packs += _props_packs(a, opts, sources, props_id, notes)
+    _apply_teleports(packs, sources, opts)
     return {
         "schema": SCHEMA,
         "id": opts.pack_id,
-        "translate": list(translate),
+        "translate": list(opts.translate),
         "maxTextureSize": opts.max_texture,
         "packs": packs,
         "notes": notes,
@@ -952,8 +1019,22 @@ def _places(values, label: str) -> None:
         _check(all(abs(int(v)) <= rp.PLACE_COORD_MAX for v in match.groups()[:3]), f"{label}: place out of range")
 
 
-def check_plan(plan: dict, a: Analysis, opts: Options) -> list[dict]:
-    """Validate a (default or edited) plan against the mod and the caps; return the per-pack cap use."""
+@dataclass
+class _PlanCheck:
+    """What the pack checks read, and the plan-wide counts of bounds members and .ybn sources they add to."""
+
+    a: Analysis
+    opts: Options
+    translate: list
+    ybn: dict
+    sources_all: list[str]
+    props_ids: set
+    members: Counter = field(default_factory=Counter)
+    used_ybn: Counter = field(default_factory=Counter)
+
+
+def _check_plan_fields(plan: dict) -> tuple[list, list]:
+    """Check the schema, pack ids and archives, translation and texture size; return the packs and translation."""
     _check(plan.get("schema") == SCHEMA, f"not a {SCHEMA} plan")
     packs = plan.get("packs")
     _check(isinstance(packs, list) and packs, "the plan has no packs")
@@ -968,220 +1049,273 @@ def check_plan(plan: dict, a: Analysis, opts: Options) -> list[dict]:
     _check(len(translate) == 3 and all(isinstance(v, (int, float)) for v in translate), "translate is [dx, dy, dz]")
     mts = plan.get("maxTextureSize", 1024)
     _check(isinstance(mts, int) and 1 <= mts <= 16384, "maxTextureSize is a positive number")
-    ybn = a.inv.stems(".ybn")
-    members: Counter = Counter()
-    used_ybn: Counter = Counter()
-    sources_all = [label for label, _ in a.maps]
-    usage = []
-    props_ids = {p.get("id") for p in packs if isinstance(p, dict) and p.get("role") == "props"}
-    for p in packs:
-        _check(isinstance(p, dict), "every pack of the plan is an object")
-        for key, default in (("bounds", []), ("drawn", []), ("places", [])):
-            p.setdefault(key, default)
-        role = p.get("role")
-        _check(role in ROLES, f"{p['id']}: role is one of {', '.join(ROLES)}")
-        _places(p.get("places", []), p["id"])
-        desc = p.get("description", "")
-        _check(isinstance(desc, str) and len(desc) <= rp.DESCRIPTION_MAX, f"{p['id']}: description too long")
-        rows = list(p.get("bounds") or [])
-        drawn = list(p.get("drawn") or [])
-        for row in rows:
-            _check(
-                re.fullmatch(r"[a-z0-9_]{1,59}\.pbn", str(row.get("member", ""))) is not None, f"{p['id']}: bad member"
-            )
-            srcs = row.get("sources") or []
-            _check(srcs and all(s in ybn for s in srcs), f"{p['id']}: bounds sources must be .ybn of the mod")
-            used_ybn.update(srcs)
-            members[row["member"]] += 1
-        use = {
-            "pack": p["id"],
-            "role": role,
-            "maps": 0,
-            "entities": [],
-            "typs": 0,
-            "typsWanted": 0,
-            "bounds": len(rows) + len(drawn),
-            "places": len(p.get("places", [])),
-            "bytes": 0,
-        }
-        if role == "world":
-            maps = p.get("maps") or {}
-            _check(isinstance(maps, dict), f"{p['id']}: maps is an object")
-            p["maps"] = maps
-            srcs = maps.get("sources")
-            group = sources_all if srcs == "all" else srcs
-            _check(
-                isinstance(group, list) and group and all(s in sources_all for s in group),
-                f"{p['id']}: maps.sources is \"all\" or a list of the mod's .ymap files",
-            )
-            _check(
-                srcs == "all"
-                or a.inv.archive is None
-                or len({s.rsplit("/", 1)[-1].lower() for s in group}) == len(group),
-                f"{p['id']}: two maps of the list share a file name",
-            )
-            _check(_PREFIX.fullmatch(str(maps.get("prefix", ""))) is not None, f"{p['id']}: bad map prefix")
-            limit = maps.setdefault("maxEntities", ENTITIES_DEFAULT)
-            _check(isinstance(limit, int) and 1 <= limit <= convert_ymap.MAX_MAP_ENTITIES, f"{p['id']}: maxEntities")
-            models = p.get("models")
-            own: set[int] = set()
-            if models:
-                _check(opts.tools.get("models"), f"{p['id']}: own models need the model converter")
-                _check(_NAME.fullmatch(str(models.get("typ", ""))) is not None, f"{p['id']}: bad models typ")
-                select = models.setdefault("select", "placed")
-                if select == "placed":
-                    own = set(placed_own(a, group))
-                else:
-                    _check(
-                        isinstance(select, list) and all(joaat(n) in a.convertible for n in select),
-                        f"{p['id']}: models.select names own models with a .ydr",
-                    )
-                    own = {joaat(n) for n in select}
-                _renames(models, p["id"])
-                use["bytes"] += model_bytes(a, own)
-            rt = maps.setdefault("maxRetailTyps", rp.TYP_MAX - (1 if models else 0))
-            _check(isinstance(rt, int) and 0 <= rt <= rp.TYP_MAX - (1 if models else 0), f"{p['id']}: maxRetailTyps")
-            source = maps.get("archetypesFrom")
-            if source is not None:
-                _check(a.ext is not None, f"{p['id']}: maps.archetypesFrom needs --archetypes-from")
-                _check(
-                    source == a.ext.pack_id if a.ext.kind == "pack" else source in props_ids,
-                    f"{p['id']}: maps.archetypesFrom names "
-                    + (f"the pack {a.ext.pack_id}" if a.ext.kind == "pack" else "a props pack of this plan"),
-                )
-            sim = simulate_maps(
-                a,
-                group,
-                own,
-                prefix=maps["prefix"],
-                max_entities=limit,
-                translate=tuple(translate),
-                external=source is not None,
-            )
-            residency = (a.ext_index if source is not None else a.index).residency
-            typs, _warn = convert_ymap.retail_typs(sim, max(rt, 1), frozenset(), residency)
-            wanted, _ = convert_ymap.retail_typs(sim, 10000, frozenset(), residency)
-            places = maps.setdefault("places", [])
-            _places(places, p["id"])
-            sources_kept = len({m.source for m in sim.maps})
-            _check(
-                not places or len(places) == sources_kept,
-                f"{p['id']}: maps.places needs one point per converted .ymap ({sources_kept})",
-            )
-            use.update(
-                maps=len(sim.maps),
-                entities=[len(m.entities) for m in sim.maps],
-                typs=(1 if models else 0) + (len(typs) if rt else 0),
-                typsWanted=(1 if models else 0) + len(wanted),
-                dropped=dict(sim.dropped),
-                unresolved=[
-                    a.names.get(k) or f"hash_{k:08x}"
-                    for k, _n in sim.uses.most_common()
-                    if sim.classes.get(k) in ("custom", "unknown") and k not in a.mlos
-                ],
-                mapData=list(sim.map_data),
-            )
-            if source is not None:
-                use["external"] = sorted(a.names.get(k) or f"hash_{k:08x}" for k in sim.kept if k in a.ext_keys)
-                use["externalEntities"] = sum(n for k, n in sim.kept.items() if k in a.ext_keys)
-            use["bytes"] += sum(16384 + 160 * len(m.entities) for m in sim.maps)
-            _check(len(sim.maps) <= rp.MAP_MAX, f"{p['id']}: {len(sim.maps)} maps (a pack holds {rp.MAP_MAX})")
-            for row in drawn:
-                _check(opts.tools.get("collision"), f"{p['id']}: drawn rows need drawable_collision.py")
-                _check(row.get("map") in group, f"{p['id']}: drawn.map must be one of the pack's maps")
-                _check(
-                    re.fullmatch(r"[a-z0-9_]{1,59}\.pbn", str(row.get("member", ""))) is not None,
-                    f"{p['id']}: bad member",
-                )
-                external = list(row.get("external") or [])
-                _check(
-                    all(joaat(str(n)) in a.convertible for n in row.get("archetypes") or ([] if external else [""])),
-                    f"{p['id']}: drawn.archetypes names own models with a .ydr",
-                )
-                _check(
-                    not external
-                    or (
-                        source is not None
-                        and a.ext.kind == "mod"
-                        and all(joaat(str(n)) in a.ext.convertible for n in external)
-                    ),
-                    f"{p['id']}: drawn.external names --archetypes-from models with a .ydr (maps.archetypesFrom set)",
-                )
-                members[row["member"]] += 1
-                use["bytes"] += 1024 * 1024
-        elif role == "interior":
-            _check(
-                a.inv.archive is not None and a.index.archetypes, f"{p['id']}: interiors need a dlc.rpf and an index"
-            )
-            _check(not any(translate), f"{p['id']}: interiors cannot be translated")
-            _check(_NAME.fullmatch(str(p.get("typ", ""))) is not None, f"{p['id']}: bad typ name")
-            mlos = p.get("mlos") or []
-            _check(0 < len(mlos) <= rp.MAP_MAX, f"{p['id']}: 1..{rp.MAP_MAX} MLOs")
-            keys = []
-            for m in mlos:
-                key = joaat(str(m.get("name", "")))
-                _check(
-                    key in a.mlos and len(a.mlo_maps.get(key, [])) == 1, f"{p['id']}: {m.get('name')} is no placed MLO"
-                )
-                _check(_NAME.fullmatch(str(m.get("map", ""))) is not None, f"{p['id']}: bad map name")
-                if m.get("place") is not None:
-                    _places([m["place"]], p["id"])
-                keys.append(key)
-            models = p.get("models")
-            rt = p.setdefault("maxRetailTyps", rp.TYP_MAX - 1 - (1 if models else 0))
-            _check(
-                isinstance(rt, int) and 0 <= rt <= rp.TYP_MAX - 1 - (1 if models else 0), f"{p['id']}: maxRetailTyps"
-            )
-            if models:
-                _check(opts.tools.get("models"), f"{p['id']}: own models need the model converter")
-                _check(_NAME.fullmatch(str(models.get("typ", ""))) is not None, f"{p['id']}: bad models typ")
-                _renames(models, p["id"])
-                use["bytes"] += model_bytes(a, mlo_own(a, keys))
-            retail = interior_retail(a, keys, rt)
-            use.update(
-                maps=len(mlos),
-                entities=[len(a.mlos[k][1].get("entities") or []) for k in keys],
-                typs=1 + (1 if models else 0) + len(retail[0]),
-                typsWanted=1 + (1 if models else 0) + retail[1],
-            )
-            use["bytes"] += 65536 * len(mlos)
-        elif role == "props":
-            _check(a.ext is not None and a.ext.kind == "mod", f"{p['id']}: a props pack needs --archetypes-from MOD")
-            _check(opts.tools.get("models"), f"{p['id']}: props need the model converter")
-            models = p.get("models")
-            _check(isinstance(models, dict), f"{p['id']}: a props pack has models")
-            _check(_NAME.fullmatch(str(models.get("typ", ""))) is not None, f"{p['id']}: bad models typ")
-            select = models.get("select")
-            _check(
-                isinstance(select, list) and select and all(joaat(str(n)) in a.ext.convertible for n in select),
-                f"{p['id']}: models.select names models of --archetypes-from with a .ydr",
-            )
-            _renames(models, p["id"])
-            for item in models.get("txdAlias") or []:
-                value, _, name = str(item).partition("=")
-                _check(
-                    re.fullmatch(r"0x[0-9a-f]{8}", value) and _NAME.fullmatch(name), f"{p['id']}: txdAlias HASH=NAME"
-                )
-            _check(not rows, f"{p['id']}: a props pack has no bounds rows (drawn rows go with the maps)")
-            use.update(typs=1, typsWanted=1)
-            use["bytes"] += external_bytes(a, {joaat(str(n)) for n in select})
+    return packs, translate
+
+
+def _check_bounds_rows(state: _PlanCheck, p: dict, rows: list) -> None:
+    """Check a pack's bounds rows name .pbn members and .ybn sources of the mod, and count both."""
+    for row in rows:
+        _check(re.fullmatch(r"[a-z0-9_]{1,59}\.pbn", str(row.get("member", ""))) is not None, f"{p['id']}: bad member")
+        srcs = row.get("sources") or []
+        _check(srcs and all(s in state.ybn for s in srcs), f"{p['id']}: bounds sources must be .ybn of the mod")
+        state.used_ybn.update(srcs)
+        state.members[row["member"]] += 1
+
+
+def _check_world_maps(state: _PlanCheck, p: dict) -> tuple[dict, list, int]:
+    """Check a world pack's map sources, prefix and entity limit; return the maps object, its sources and limit."""
+    a = state.a
+    maps = p.get("maps") or {}
+    _check(isinstance(maps, dict), f"{p['id']}: maps is an object")
+    p["maps"] = maps
+    srcs = maps.get("sources")
+    group = state.sources_all if srcs == "all" else srcs
+    _check(
+        isinstance(group, list) and group and all(s in state.sources_all for s in group),
+        f"{p['id']}: maps.sources is \"all\" or a list of the mod's .ymap files",
+    )
+    _check(
+        srcs == "all" or a.inv.archive is None or len({s.rsplit("/", 1)[-1].lower() for s in group}) == len(group),
+        f"{p['id']}: two maps of the list share a file name",
+    )
+    _check(_PREFIX.fullmatch(str(maps.get("prefix", ""))) is not None, f"{p['id']}: bad map prefix")
+    limit = maps.setdefault("maxEntities", ENTITIES_DEFAULT)
+    _check(isinstance(limit, int) and 1 <= limit <= convert_ymap.MAX_MAP_ENTITIES, f"{p['id']}: maxEntities")
+    return maps, group, limit
+
+
+def _check_world_models(state: _PlanCheck, p: dict, group: list, use: dict) -> tuple[dict | None, set[int]]:
+    """Check a world pack's own models and add their bytes; return the models object and the own archetypes."""
+    a = state.a
+    models = p.get("models")
+    own: set[int] = set()
+    if models:
+        _check(state.opts.tools.get("models"), f"{p['id']}: own models need the model converter")
+        _check(_NAME.fullmatch(str(models.get("typ", ""))) is not None, f"{p['id']}: bad models typ")
+        select = models.setdefault("select", "placed")
+        if select == "placed":
+            own = set(placed_own(a, group))
         else:
-            _check(rows, f"{p['id']}: a collision pack needs bounds rows")
-        if rows and not opts.tools.get("bounds"):
-            raise MapModError(f"{p['id']}: bounds rows need the bounds converter")
-        _check(use["bounds"] <= rp.BOUNDS_MAX, f"{p['id']}: {use['bounds']} bounds rows (a pack holds {rp.BOUNDS_MAX})")
-        _check(use["places"] <= rp.PLACE_MAX, f"{p['id']}: {use['places']} place rows (at most {rp.PLACE_MAX})")
-        _check(use["typs"] <= rp.TYP_MAX, f"{p['id']}: {use['typs']} typ rows (at most {rp.TYP_MAX})")
-        use["bytes"] += int(PBN_FACTOR * sum(ybn[s][1] for r in rows for s in r["sources"]))
-        usage.append(use)
-    twice = [m for m, n in members.items() if n > 1]
+            _check(
+                isinstance(select, list) and all(joaat(n) in a.convertible for n in select),
+                f"{p['id']}: models.select names own models with a .ydr",
+            )
+            own = {joaat(n) for n in select}
+        _renames(models, p["id"])
+        use["bytes"] += model_bytes(a, own)
+    return models, own
+
+
+def _check_archetypes_from(state: _PlanCheck, p: dict, maps: dict):
+    """Check a world pack's maps.archetypesFrom against --archetypes-from; return it (None when unset)."""
+    a = state.a
+    source = maps.get("archetypesFrom")
+    if source is not None:
+        _check(a.ext is not None, f"{p['id']}: maps.archetypesFrom needs --archetypes-from")
+        _check(
+            source == a.ext.pack_id if a.ext.kind == "pack" else source in state.props_ids,
+            f"{p['id']}: maps.archetypesFrom names "
+            + (f"the pack {a.ext.pack_id}" if a.ext.kind == "pack" else "a props pack of this plan"),
+        )
+    return source
+
+
+def _check_drawn_rows(state: _PlanCheck, p: dict, group: list, source, drawn: list) -> None:
+    """Check a world pack's drawn collision rows: map, member and the archetypes they draw."""
+    a = state.a
+    for row in drawn:
+        _check(state.opts.tools.get("collision"), f"{p['id']}: drawn rows need drawable_collision.py")
+        _check(row.get("map") in group, f"{p['id']}: drawn.map must be one of the pack's maps")
+        _check(
+            re.fullmatch(r"[a-z0-9_]{1,59}\.pbn", str(row.get("member", ""))) is not None,
+            f"{p['id']}: bad member",
+        )
+        external = list(row.get("external") or [])
+        _check(
+            all(joaat(str(n)) in a.convertible for n in row.get("archetypes") or ([] if external else [""])),
+            f"{p['id']}: drawn.archetypes names own models with a .ydr",
+        )
+        _check(
+            not external
+            or (
+                source is not None and a.ext.kind == "mod" and all(joaat(str(n)) in a.ext.convertible for n in external)
+            ),
+            f"{p['id']}: drawn.external names --archetypes-from models with a .ydr (maps.archetypesFrom set)",
+        )
+        state.members[row["member"]] += 1
+
+
+def _check_world_pack(state: _PlanCheck, p: dict, drawn: list, use: dict) -> None:
+    """Check a world pack by simulating its maps, and add their counts and bytes to its use."""
+    a = state.a
+    maps, group, limit = _check_world_maps(state, p)
+    models, own = _check_world_models(state, p, group, use)
+    rt = maps.setdefault("maxRetailTyps", rp.TYP_MAX - (1 if models else 0))
+    _check(isinstance(rt, int) and 0 <= rt <= rp.TYP_MAX - (1 if models else 0), f"{p['id']}: maxRetailTyps")
+    source = _check_archetypes_from(state, p, maps)
+    sim = simulate_maps(
+        a,
+        group,
+        own,
+        prefix=maps["prefix"],
+        max_entities=limit,
+        translate=tuple(state.translate),
+        external=source is not None,
+    )
+    residency = (a.ext_index if source is not None else a.index).residency
+    typs, _warn = convert_ymap.retail_typs(sim, max(rt, 1), frozenset(), residency)
+    wanted, _ = convert_ymap.retail_typs(sim, 10000, frozenset(), residency)
+    places = maps.setdefault("places", [])
+    _places(places, p["id"])
+    sources_kept = len({m.source for m in sim.maps})
+    _check(
+        not places or len(places) == sources_kept,
+        f"{p['id']}: maps.places needs one point per converted .ymap ({sources_kept})",
+    )
+    use.update(
+        maps=len(sim.maps),
+        entities=[len(m.entities) for m in sim.maps],
+        typs=(1 if models else 0) + (len(typs) if rt else 0),
+        typsWanted=(1 if models else 0) + len(wanted),
+        dropped=dict(sim.dropped),
+        unresolved=[
+            a.names.get(k) or f"hash_{k:08x}"
+            for k, _n in sim.uses.most_common()
+            if sim.classes.get(k) in ("custom", "unknown") and k not in a.mlos
+        ],
+        mapData=list(sim.map_data),
+    )
+    if source is not None:
+        use["external"] = sorted(a.names.get(k) or f"hash_{k:08x}" for k in sim.kept if k in a.ext_keys)
+        use["externalEntities"] = sum(n for k, n in sim.kept.items() if k in a.ext_keys)
+    use["bytes"] += sum(16384 + 160 * len(m.entities) for m in sim.maps)
+    _check(len(sim.maps) <= rp.MAP_MAX, f"{p['id']}: {len(sim.maps)} maps (a pack holds {rp.MAP_MAX})")
+    _check_drawn_rows(state, p, group, source, drawn)
+    use["bytes"] += 1024 * 1024 * len(drawn)
+
+
+def _check_interior_pack(state: _PlanCheck, p: dict, use: dict) -> None:
+    """Check an interior pack's typ, MLOs and models, and add their counts and bytes to its use."""
+    a = state.a
+    _check(a.inv.archive is not None and a.index.archetypes, f"{p['id']}: interiors need a dlc.rpf and an index")
+    _check(not any(state.translate), f"{p['id']}: interiors cannot be translated")
+    _check(_NAME.fullmatch(str(p.get("typ", ""))) is not None, f"{p['id']}: bad typ name")
+    mlos = p.get("mlos") or []
+    _check(0 < len(mlos) <= rp.MAP_MAX, f"{p['id']}: 1..{rp.MAP_MAX} MLOs")
+    keys = []
+    for m in mlos:
+        key = joaat(str(m.get("name", "")))
+        _check(key in a.mlos and len(a.mlo_maps.get(key, [])) == 1, f"{p['id']}: {m.get('name')} is no placed MLO")
+        _check(_NAME.fullmatch(str(m.get("map", ""))) is not None, f"{p['id']}: bad map name")
+        if m.get("place") is not None:
+            _places([m["place"]], p["id"])
+        keys.append(key)
+    models = p.get("models")
+    rt = p.setdefault("maxRetailTyps", rp.TYP_MAX - 1 - (1 if models else 0))
+    _check(isinstance(rt, int) and 0 <= rt <= rp.TYP_MAX - 1 - (1 if models else 0), f"{p['id']}: maxRetailTyps")
+    if models:
+        _check(state.opts.tools.get("models"), f"{p['id']}: own models need the model converter")
+        _check(_NAME.fullmatch(str(models.get("typ", ""))) is not None, f"{p['id']}: bad models typ")
+        _renames(models, p["id"])
+        use["bytes"] += model_bytes(a, mlo_own(a, keys))
+    retail = interior_retail(a, keys, rt)
+    use.update(
+        maps=len(mlos),
+        entities=[len(a.mlos[k][1].get("entities") or []) for k in keys],
+        typs=1 + (1 if models else 0) + len(retail[0]),
+        typsWanted=1 + (1 if models else 0) + retail[1],
+    )
+    use["bytes"] += 65536 * len(mlos)
+
+
+def _check_props_pack(state: _PlanCheck, p: dict, rows: list, use: dict) -> None:
+    """Check a props pack's models of --archetypes-from, and add their bytes to its use."""
+    a = state.a
+    _check(a.ext is not None and a.ext.kind == "mod", f"{p['id']}: a props pack needs --archetypes-from MOD")
+    _check(state.opts.tools.get("models"), f"{p['id']}: props need the model converter")
+    models = p.get("models")
+    _check(isinstance(models, dict), f"{p['id']}: a props pack has models")
+    _check(_NAME.fullmatch(str(models.get("typ", ""))) is not None, f"{p['id']}: bad models typ")
+    select = models.get("select")
+    _check(
+        isinstance(select, list) and select and all(joaat(str(n)) in a.ext.convertible for n in select),
+        f"{p['id']}: models.select names models of --archetypes-from with a .ydr",
+    )
+    _renames(models, p["id"])
+    for item in models.get("txdAlias") or []:
+        value, _, name = str(item).partition("=")
+        _check(re.fullmatch(r"0x[0-9a-f]{8}", value) and _NAME.fullmatch(name), f"{p['id']}: txdAlias HASH=NAME")
+    _check(not rows, f"{p['id']}: a props pack has no bounds rows (drawn rows go with the maps)")
+    use.update(typs=1, typsWanted=1)
+    use["bytes"] += external_bytes(a, {joaat(str(n)) for n in select})
+
+
+def _check_pack(state: _PlanCheck, p: dict) -> dict:
+    """Check one pack of the plan against the mod and the pack caps; return its cap use."""
+    _check(isinstance(p, dict), "every pack of the plan is an object")
+    for key, default in (("bounds", []), ("drawn", []), ("places", [])):
+        p.setdefault(key, default)
+    role = p.get("role")
+    _check(role in ROLES, f"{p['id']}: role is one of {', '.join(ROLES)}")
+    _places(p.get("places", []), p["id"])
+    desc = p.get("description", "")
+    _check(isinstance(desc, str) and len(desc) <= rp.DESCRIPTION_MAX, f"{p['id']}: description too long")
+    rows = list(p.get("bounds") or [])
+    drawn = list(p.get("drawn") or [])
+    _check_bounds_rows(state, p, rows)
+    use = {
+        "pack": p["id"],
+        "role": role,
+        "maps": 0,
+        "entities": [],
+        "typs": 0,
+        "typsWanted": 0,
+        "bounds": len(rows) + len(drawn),
+        "places": len(p.get("places", [])),
+        "bytes": 0,
+    }
+    if role == "world":
+        _check_world_pack(state, p, drawn, use)
+    elif role == "interior":
+        _check_interior_pack(state, p, use)
+    elif role == "props":
+        _check_props_pack(state, p, rows, use)
+    else:
+        _check(rows, f"{p['id']}: a collision pack needs bounds rows")
+    if rows and not state.opts.tools.get("bounds"):
+        raise MapModError(f"{p['id']}: bounds rows need the bounds converter")
+    _check(use["bounds"] <= rp.BOUNDS_MAX, f"{p['id']}: {use['bounds']} bounds rows (a pack holds {rp.BOUNDS_MAX})")
+    _check(use["places"] <= rp.PLACE_MAX, f"{p['id']}: {use['places']} place rows (at most {rp.PLACE_MAX})")
+    _check(use["typs"] <= rp.TYP_MAX, f"{p['id']}: {use['typs']} typ rows (at most {rp.TYP_MAX})")
+    use["bytes"] += int(PBN_FACTOR * sum(state.ybn[s][1] for r in rows for s in r["sources"]))
+    return use
+
+
+def _check_plan_totals(state: _PlanCheck, usage: list[dict]) -> None:
+    """Refuse a bounds member or .ybn used twice, and a set over the merged map, typ or bounds caps."""
+    twice = [m for m, n in state.members.items() if n > 1]
     _check(not twice, f"bounds member {twice[0] if twice else ''} is used twice")
-    again = [s for s, n in used_ybn.items() if n > 1]
+    again = [s for s, n in state.used_ybn.items() if n > 1]
     _check(not again, f"{again[0] if again else ''}.ybn is converted into two rows")
     total = {k: sum(u[k] for u in usage) for k in ("maps", "typs", "bounds", "places", "bytes")}
     _check(total["maps"] <= rp.MAP_CAP, f"{total['maps']} maps in the set (merged cap {rp.MAP_CAP})")
     _check(total["typs"] <= rp.TYP_CAP, f"{total['typs']} typ rows in the set (merged cap {rp.TYP_CAP})")
     _check(total["bounds"] <= rp.BOUNDS_CAP, f"{total['bounds']} bounds rows in the set (merged cap {rp.BOUNDS_CAP})")
+
+
+def check_plan(plan: dict, a: Analysis, opts: Options) -> list[dict]:
+    """Validate a (default or edited) plan against the mod and the caps; return the per-pack cap use."""
+    packs, translate = _check_plan_fields(plan)
+    state = _PlanCheck(
+        a=a,
+        opts=opts,
+        translate=translate,
+        ybn=a.inv.stems(".ybn"),
+        sources_all=[label for label, _ in a.maps],
+        props_ids={p.get("id") for p in packs if isinstance(p, dict) and p.get("role") == "props"},
+    )
+    usage = [_check_pack(state, p) for p in packs]
+    _check_plan_totals(state, usage)
     return usage
 
 
@@ -1999,7 +2133,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write_plan:
         if args.write_plan.exists():
             raise SystemExit(f"convert_map_mod: refusing to overwrite {args.write_plan}")
-        args.write_plan.write_text(json.dumps(plan, indent=1) + "\n", encoding="utf-8")
+        write_json(args.write_plan, plan, indent=1)
         print(f"plan written to {args.write_plan} (edit it, then --plan {args.write_plan})")
     if args.dry_run:
         return 0

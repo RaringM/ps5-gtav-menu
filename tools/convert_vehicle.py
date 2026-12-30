@@ -29,9 +29,11 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import prepare_carcols  # noqa: E402
-from gtavmenu_tools import asset_metadata, retail_templates  # noqa: E402
+from gtavmenu_tools import asset_metadata, carcols_ids, retail_templates  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, Limits, page_bytes  # noqa: E402
 from gtavmenu_tools.assets import Budget, read_file  # noqa: E402
+from gtavmenu_tools.custom_pack_schema import CustomPackSchemaError, staged_pack_directory  # noqa: E402
+from gtavmenu_tools.engine_caps import pack_targets  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
 from gtavmenu_tools.host_paths import assets_dir, build_dir  # noqa: E402
 from gtavmenu_tools.runtime_pack import NAME_MAX, valid_id  # noqa: E402
@@ -264,7 +266,7 @@ def load_siren_spec(args) -> dict | None:
         return None
     try:
         return prepare_carcols.load_siren_spec(args.siren_preset, args.siren_spec, args.siren_lamps)
-    except SystemExit as error:
+    except prepare_carcols.CarcolsError as error:
         raise ConvertError(str(error)) from None
 
 
@@ -364,7 +366,7 @@ def ps4_output(args) -> bool:
 
 
 def template_problems(args) -> list[str]:
-    """--templates: every retail template present and matching the template manifest."""
+    """PS5 template pins; PS4 donor layout checks (not retail identity verification)."""
     if ps4_output(args):
         if args.templates is None:
             problems = [
@@ -377,10 +379,24 @@ def template_problems(args) -> list[str]:
                 for name in PS4_RESOURCE_TEMPLATES
                 if not (args.templates / name).is_file()
             ]
+            if not problems:
+                from convert_pc_ytd_writer import ps4_donor_metadata
+                from gtavmenu_tools.ps4_texture_reader import parse_ps4_texture_dictionary
+
+                try:
+                    ps4_donor_metadata(args.templates)
+                    # vehshare is used by material inspection, rather than the texture writer.
+                    stock = parse_ps4_texture_dictionary(read_file(args.templates / "vehshare.otd", Budget(Limits())))
+                    if not stock["textureCount"]:
+                        problems.append("PS4 template vehshare.otd has no textures")
+                except (AssetError, OSError) as error:
+                    problems.append(f"invalid PS4 templates in {rel(args.templates)}: {error}")
         if args.codewalker is None:
             problems.append(f"PS4 output needs --codewalker PATH (or {CODEWALKER_ENV}): CodeWalker.Core.dll")
         elif not args.codewalker.is_file():
             problems.append(f"missing CodeWalker assembly {rel(args.codewalker)}")
+        if shutil.which("pwsh") is None:
+            problems.append("PS4 output needs PowerShell 7 (pwsh) on PATH to run the CodeWalker fragment helper")
         return problems
     if getattr(args, "templates", None) is None:
         return []
@@ -412,6 +428,16 @@ def short(value) -> str:
 def rel(path: Path) -> str:
     path = Path(path)
     return str(path.relative_to(ROOT)) if path.is_absolute() and ROOT in path.parents else str(path)
+
+
+def source_members(source: Path) -> list[dict]:
+    """The members of the mod archive SOURCE (import_pc_assets inventory); an unreadable one is a refusal."""
+    import import_pc_assets
+
+    try:
+        return import_pc_assets.inventory(source)["members"]
+    except (AssetError, OSError) as error:
+        raise ConvertError(f"{rel(source)}: {error}") from None
 
 
 def py(tool: str, *args) -> list:
@@ -1068,7 +1094,27 @@ def ps4_fragment(plan: Plan, args, source: Path, output: Path) -> None:
     )
 
 
-def build(args) -> int:
+@dataclass
+class _Build:
+    """The state the build steps share: options, plan, work folders, fixtures and the pack members so far."""
+
+    args: argparse.Namespace
+    plan: Plan
+    ps4: bool
+    work: Path
+    stage: Path
+    fixture: Path | None = None
+    members: dict | None = None
+    texture: str | None = None
+    parts_fixture: Path | None = None
+    parts: list = field(default_factory=list)
+    part_names: list = field(default_factory=list)
+    members_out: list = field(default_factory=list)
+    base_report: Path | None = None
+
+
+def _build_start(args) -> _Build:
+    """Run the preflight checks (a dry run only warns), refuse a used work folder or a bad model name."""
     model, plan = (args.model, Plan(args.dry_run))
     ps4 = ps4_output(args)
     try:
@@ -1083,6 +1129,15 @@ def build(args) -> int:
         raise ConvertError(f"{rel(work)} exists; choose a new --id or remove it")
     if not re.fullmatch("[a-z0-9_]+", model):
         raise ConvertError("--model must be the lowercase model name (e.g. a80)")
+    if not args.dry_run:
+        # Atomic reservation: two same-ID jobs must never stage into one work tree.
+        work.mkdir(parents=True, exist_ok=False)
+    return _Build(args=args, plan=plan, ps4=ps4, work=work, stage=stage)
+
+
+def _stage_inputs(b: _Build) -> None:
+    """Stage the retail templates and unpack an .oiv/.zip package's dlc.rpf, when given."""
+    args, plan, work = b.args, b.plan, b.work
     if args.templates is not None:
         plan.steps.append("stage retail templates")
         shown = f"{rel(args.templates)}\n     write {rel(staged_templates(args))}"
@@ -1096,6 +1151,11 @@ def build(args) -> int:
         print(f"[{len(plan.steps):02}] unpack {member} from {args.source.name}\n     write {rel(target)}", flush=True)
         if not args.dry_run:
             args.source = unpack_package(args.source, target)
+
+
+def _import_fixture(b: _Build) -> None:
+    """Import the PC add-on into a fixture unless one is given, and repair it for PS4 when asked."""
+    args, plan, work, ps4, model = b.args, b.plan, b.work, b.ps4, b.args.model
     fixture = args.fixture
     if fixture is None:
         fixture = work / "fixtures" / f"{model}-import"
@@ -1108,6 +1168,12 @@ def build(args) -> int:
             py("repair_pc_auto.py", "--target", args.target, "--fixture", fixture, "--output", output),
         )
         fixture = output
+    b.fixture = fixture
+
+
+def _prepare_base(b: _Build) -> None:
+    """Find the base members, check the wheels, move embedded textures out and run the --repair chain."""
+    args, plan, work, ps4, model, fixture = b.args, b.plan, b.work, b.ps4, b.args.model, b.fixture
     members = fixture_members(fixture, model, args.dry_run)
     texture = members["texture"][0]
     if (fixture / "metadata").exists():
@@ -1129,6 +1195,12 @@ def build(args) -> int:
         raise ConvertError("explicit repair chains are not implemented for PS4; repair the PC fixture first")
     if not ps4:
         fixture = repair_chain(plan, args, fixture, args.repair, members["base"], texture, work, "base")
+    b.fixture, b.members, b.texture = fixture, members, texture
+
+
+def _prepare_parts(b: _Build) -> None:
+    """Find the mod-kit parts, leave out rigid ones and run the --parts-repair chain."""
+    args, plan, work, ps4, model, fixture, texture = b.args, b.plan, b.work, b.ps4, b.args.model, b.fixture, b.texture
     parts_fixture = args.parts_fixture or fixture
     parts = fixture_members(parts_fixture, model, args.dry_run)["parts"] if args.mod_kit or args.parts_fixture else []
     if (args.mod_kit or args.parts_fixture) and (not parts) and (not args.dry_run):
@@ -1146,6 +1218,13 @@ def build(args) -> int:
         plan.repair_flag = "--parts-repair"
         parts_fixture = repair_chain(plan, args, parts_fixture, args.parts_repair, parts, texture, work, "parts")
         plan.repair_flag = "--repair"
+    b.parts_fixture, b.parts = parts_fixture, parts
+
+
+def _convert_base(b: _Build) -> None:
+    """Convert the base models (PS4: Orbis fragments) and fill their lower LODs."""
+    args, plan, work, stage, ps4 = b.args, b.plan, b.work, b.stage, b.ps4
+    fixture, members, texture = b.fixture, b.members, b.texture
     if not args.dry_run:
         stage.mkdir(parents=True, exist_ok=True)
         (work / "lods").mkdir(parents=True, exist_ok=True)
@@ -1173,6 +1252,13 @@ def build(args) -> int:
         members_out.append((f"{stem}.pft", out))
     if not ps4:
         octants(plan, pairs)
+    b.members_out, b.base_report = members_out, base_report
+
+
+def _convert_parts(b: _Build) -> None:
+    """Convert the mod-kit parts, leaving out those with a shader the converter has no reference for."""
+    args, plan, work, stage, ps4 = b.args, b.plan, b.work, b.stage, b.ps4
+    parts, parts_fixture, texture, members_out = b.parts, b.parts_fixture, b.texture, b.members_out
     part_names = []
     if parts and not ps4:
         plan.repair_flag = "--parts-repair"
@@ -1219,6 +1305,14 @@ def build(args) -> int:
             ps4_fragment(plan, args, fixture_member(parts_fixture, member), out)
             part_names.append(stem)
             members_out.append((f"{stem}.oft", out))
+    b.parts, b.part_names = parts, part_names
+
+
+def _texture_steps(b: _Build) -> None:
+    """Convert the car's texture dictionary, its embedded part textures and its texture parents."""
+    args, plan, stage, ps4, model = b.args, b.plan, b.stage, b.ps4, b.args.model
+    fixture, members, texture, parts, parts_fixture = b.fixture, b.members, b.texture, b.parts, b.parts_fixture
+    members_out, part_names = b.members_out, b.part_names
     ytd = fixture_member(fixture, texture)
     command = py(
         "convert_pc_ytd_writer.py",
@@ -1259,6 +1353,11 @@ def build(args) -> int:
         members_out.append((f"{name}.{texture_extension}", ptd))
     if not ps4:
         members_out += [(f"{p}.pft", stage / f"{p}.pft") for p in part_names]
+
+
+def _siren_lamps(b: _Build) -> None:
+    """Find the siren lamps from the skeleton's siren bones when a pattern is given without --siren-lamps."""
+    args, plan, model, fixture, members, base_report = b.args, b.plan, b.args.model, b.fixture, b.members, b.base_report
     spec = load_siren_spec(args)
     if spec is not None and args.siren_lamps is None:
         base = next(m for m in members["base"] if m.lower().endswith(f"!/{model}.yft"))
@@ -1276,6 +1375,12 @@ def build(args) -> int:
             print(f"     sirens: lamps {args.siren_lamps} ({where})", flush=True)
             if set(args.siren_lamps) == {"-"}:
                 raise ConvertError("the car has no siren1..siren20 bones: a siren pattern would light nothing")
+
+
+def _pack_steps(b: _Build) -> None:
+    """Write metas, build privately and publish only after target validation."""
+    args, plan, stage, ps4, model, fixture = b.args, b.plan, b.stage, b.ps4, b.args.model, b.fixture
+    part_names, members_out, base_report = b.part_names, b.members_out, b.base_report
     data, labels = metas(plan, args, fixture, stage, part_names)
     if not ps4 and not args.dry_run:
         carcols = dict(data).get("CARCOLS_FILE")
@@ -1292,13 +1397,38 @@ def build(args) -> int:
         command += ["--data", f"{type_name}={path}"]
     for label in labels:
         command += ["--label", label]
-    command += ["--spawn", f"vehicle:{model}={args.name}", "--output-root", args.output_root]
+    command += ["--spawn", f"vehicle:{model}={args.name}"]
     command += ["--plain-toc"]
-    plan.run("pack", command)
-    plan.run(
-        "validate target pack", py("validate_runtime_pack.py", args.output_root / args.id, "--target", args.target)
-    )
+    destination = args.output_root / args.id
+
+    def assemble(pack: Path) -> None:
+        plan.run("pack", [*command, "--output-root", pack.parent])
+        plan.run("validate target pack", py("validate_runtime_pack.py", pack, "--target", args.target))
+
+    if args.dry_run:
+        assemble(destination)
+        print("     publish only after validation (actual run uses private staging)")
+    else:
+        try:
+            with staged_pack_directory(destination) as staged:
+                assemble(staged)
+        except (OSError, CustomPackSchemaError) as error:
+            raise ConvertError(f"pack publication failed: {error}") from error
     print(f"{('planned' if args.dry_run else 'done')}: {len(plan.steps)} steps; pack {rel(args.output_root / args.id)}")
+
+
+def build(args) -> int:
+    """Plan the conversion and run it unless --dry-run: import, repairs, models, textures, metas and the pack."""
+    b = _build_start(args)
+    _stage_inputs(b)
+    _import_fixture(b)
+    _prepare_base(b)
+    _prepare_parts(b)
+    _convert_base(b)
+    _convert_parts(b)
+    _texture_steps(b)
+    _siren_lamps(b)
+    _pack_steps(b)
     return 0
 
 
@@ -1486,14 +1616,8 @@ def mod_text(plan: Plan, args, target: Path) -> Path | None:
     to TARGET for prepare_carcols --gxt2 (part names of its kit labels, livery names); None without one."""
     if args.source is None:
         return None
-    import import_pc_assets
-
     names = sorted(
-        (
-            row["member"]
-            for row in import_pc_assets.inventory(args.source)["members"]
-            if TEXT_TABLE.search(row["member"])
-        ),
+        (row["member"] for row in source_members(args.source) if TEXT_TABLE.search(row["member"])),
         key=lambda member: ("americandlc.rpf" not in member.lower(), member),
     )
     if not names:
@@ -1562,10 +1686,8 @@ def shipped_wheels(source: Path | None, names: list[str]) -> list[str]:
     """Members of the mod archive SOURCE that are wheel models of NAMES (<wheelName>.ydr / .yft, any archive)."""
     if source is None or not names:
         return []
-    import import_pc_assets
-
     wanted = {f"{name.lower()}{suffix}" for name in names for suffix in (".ydr", ".yft")}
-    members = import_pc_assets.inventory(source)["members"]
+    members = source_members(source)
     return sorted(row["member"] for row in members if row["member"].rpartition("!/")[2].lower() in wanted)
 
 
@@ -1604,7 +1726,11 @@ def packs_ids(roots: list[Path], skip: str) -> dict[str, dict[int, list[str]]]:
                 if len(row) == 5 and row[:2] == ["data", "CARCOLS_FILE"] and ("/" not in row[4]):
                     meta = cfg.parent / row[4]
                     if meta.is_file():
-                        for key, ids in prepare_carcols.census([meta]).items():
+                        try:
+                            pack_ids = prepare_carcols.census([meta])
+                        except prepare_carcols.CarcolsError as error:  # exits as before the census raised it
+                            raise SystemExit(str(error)) from None
+                        for key, ids in pack_ids.items():
                             for value in ids:
                                 used[key].setdefault(value, []).append(pack)
     return used
@@ -1673,7 +1799,7 @@ def make_key(args) -> str | None:
     return args.make_label.partition("=")[0] if args.make_label else args.make
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument(
@@ -1766,7 +1892,7 @@ def main(argv=None) -> int:
     parser.add_argument("--retail-layouts", type=Path, help="decrypted retail data/ai/vehiclelayouts.meta")
     parser.add_argument(
         "--target",
-        choices=("ppsa04264-01.010.002", "cusa00411-01.57"),
+        choices=pack_targets(),
         default="ppsa04264-01.010.002",
         help="resource platform (default: PS5)",
     )
@@ -1827,6 +1953,8 @@ def main(argv=None) -> int:
             parser.error(f"{flag} takes a retail car name ([A-Za-z0-9_], e.g. BANSHEE)")
     if args.source and args.parts_fixture:
         parser.error("--parts-fixture goes with --fixture")
+    if (args.mod_kit or args.parts_fixture) and ps4_output(args):
+        parser.error(f"--mod-kit/--parts-fixture with a PS4 target: {carcols_ids.PS4_KIT_REFUSAL}")
     for name in ("source", "fixture", "parts_fixture", "retail_layouts", "output_root", "siren_spec"):
         if getattr(args, name) is not None:
             setattr(args, name, getattr(args, name).resolve())
@@ -1915,6 +2043,13 @@ def preflight(args) -> None:
     from gtavmenu_tools import drawable_contracts, vehicle_contracts
     from gtavmenu_tools.asset_formats import AssetError
 
+    if ps4_output(args) and args.target != "cusa00411-01.57":
+        print(
+            f"warning: {args.target} uses the CUSA00411 01.57 PS4 donor path; "
+            "target-specific templates and converted output still require qualification. "
+            "Selecting a target or passing pack validation does not establish conversion compatibility.",
+            file=sys.stderr,
+        )
     problems = template_problems(args)
     if importlib.util.find_spec("numpy") is None:
         problems.append(f"numpy is not importable by {sys.executable}; install the texture conversion dependency")

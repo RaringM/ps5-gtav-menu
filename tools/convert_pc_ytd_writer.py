@@ -47,24 +47,29 @@ import sys
 import zlib
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parents[1]
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
-import numpy as np  # noqa: E402
-from bc_encode import bc2_to_bc3, encode  # noqa: E402
 from gtavmenu_tools import ps4_texture_writer  # noqa: E402
 from gtavmenu_tools import ps5_texture_writer as writer  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, Limits, decode_resource  # noqa: E402
 from gtavmenu_tools.asset_textures import LEGACY_FORMATS, inspect_legacy_dictionary  # noqa: E402
+from gtavmenu_tools.assets import Budget, read_file  # noqa: E402
+from gtavmenu_tools.engine_caps import pack_targets  # noqa: E402
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
 from gtavmenu_tools.ps4_texture_reader import parse_ps4_texture_dictionary  # noqa: E402
 from gtavmenu_tools.ps5_texture_reader import parse_ps5_texture_dictionary  # noqa: E402
 from gtavmenu_tools.target_profile import target_platform  # noqa: E402
 from gtavmenu_tools.texture_conversion import read_pc_texture_dictionary  # noqa: E402
 from gtavmenu_tools.texture_layout import surface_layout, tile_mips  # noqa: E402
 from gtavmenu_tools.texture_names import SOURCE_NAME_POLICY, texture_name_issue  # noqa: E402
+
+if TYPE_CHECKING:
+    import numpy as np
 
 PS5_TEMPLATES = {
     "BC1": ("build/assets/corpus/tornado6.ptd", "t6_tyre_diff"),
@@ -80,8 +85,14 @@ PS4_TEMPLATES = {
 PS4_TEMPLATES_ENV = "GTAV_PS4_TEMPLATES"
 
 
+class YtdWriterError(ToolError):
+    """A dictionary or option this writer refuses; main() prints the message and exits 1."""
+
+
 def _expand(fmt: str, raw: bytes, w: int, h: int) -> np.ndarray:
     """(H, W, 4) RGBA of one uncompressed mip, as D3D samples the format."""
+    import numpy as np  # needed only when textures are converted: --help works without numpy
+
     pixels = np.frombuffer(raw, dtype=np.uint8)
     if fmt in ("A8", "L8"):
         one = pixels.reshape(h, w)
@@ -105,6 +116,8 @@ UNCOMPRESSED = ("BGRA8", "BGRX8", "RGBA8", "A8", "L8")
 
 def to_bc3(texture: dict) -> list[bytes]:
     """BC3 mips of an uncompressed texture (UNCOMPRESSED formats)."""
+    from gtavmenu_tools.resources.bc_encode import encode
+
     mips = []
     for level, raw in enumerate(texture["mips"]):
         w, h = max(1, texture["width"] >> level), max(1, texture["height"] >> level)
@@ -118,10 +131,13 @@ def bc7_to_bc3(texture: dict) -> list[bytes]:
     This is lossy, preserves every mip's dimensions and alpha channel, and never
     relabels BC7 bytes as BC3. Pillow is needed only for this source format.
     """
+    import numpy as np
+    from gtavmenu_tools.resources.bc_encode import encode
+
     try:
         from PIL import Image
     except ImportError:
-        raise AssetError("BC7 conversion needs Pillow; install the project's [packs] dependencies") from None
+        raise AssetError("BC7 conversion needs Pillow: pip install numpy Pillow") from None
     mips = []
     if len(texture["mips"]) != texture["mipLevels"]:
         raise AssetError(f"{texture['name']}: BC7 mip count differs")
@@ -153,7 +169,7 @@ WIDTH, HEIGHT, STRIDE, LEVELS, DATA = 80, 82, 86, 93, 112
 def trim_mips(blob: bytes, max_size: int) -> tuple[bytes, list[dict]]:
     """A copy of a Legacy .ytd whose mip chains start at <= max_size and end at one block."""
     if max_size < 4 or max_size & (max_size - 1):
-        raise SystemExit("--max-size must be a power of two >= 4")
+        raise YtdWriterError("--max-size must be a power of two >= 4")
     header, payload = decode_resource(blob, 1 << 30)
     payload = bytearray(payload)
     trims = []
@@ -196,7 +212,7 @@ def graphics_pages(inputs: list, limits: Limits) -> int | None:
 
     A single power-of-two page above 16 MiB (the largest hardware-proven texture page, a80.ptd)
     would be a 32/64 MiB contiguous streaming allocation; retail vehicle dictionaries spread their
-    textures over pages of at most 4-8 MiB (large-assets-re.md 7).
+    textures over pages of at most 4-8 MiB.
     """
     storage = [writer.Ps5TextureStorage(t.name, len(t.allocation), t.storage_alignment) for t in inputs]
     plan = writer.plan_ps5_texture_dictionary(storage, limits, name_policy=SOURCE_NAME_POLICY)
@@ -206,8 +222,42 @@ def graphics_pages(inputs: list, limits: Limits) -> int | None:
     return max(GRAPHICS_PAGE_BYTES, 1 << (largest - 1).bit_length())
 
 
+def ps4_donor_metadata(templates: Path, limits: Limits | None = None) -> dict:
+    """Read bounded PS4 donors and validate the exact layouts consumed by conversion.
+
+    This checks resource structure, not retail provenance or target qualification.
+    Also used by vehicle preflight before it creates a job directory.
+    """
+    limits = limits or replace(Limits(), max_entries=4096)
+    budget = Budget(limits)
+    dictionaries = {}
+    meta = {}
+    for fmt, (filename, name) in PS4_TEMPLATES.items():
+        path = templates / filename
+        if filename not in dictionaries:
+            dictionaries[filename] = parse_ps4_texture_dictionary(read_file(path, budget), limits)
+        matches = [t for t in dictionaries[filename]["textures"] if t["name"] == name]
+        if len(matches) != 1:
+            raise AssetError(f"PS4 {fmt} donor {name} must occur exactly once in {path}")
+        t = matches[0]
+        if t["formatCode"] & 0xFF != ps4_texture_writer.FORMAT_CODES[fmt]:
+            raise AssetError(f"PS4 {fmt} donor {name} has the wrong native format")
+        layout = ps4_texture_writer.surface_layout(t["width"], t["height"], t["mipLevels"], fmt)
+        if (
+            t["tileMode"] != ps4_texture_writer.TILE_MODE
+            or t["rawObject"][0x1E] != 13
+            or len(t["allocation"]) != layout.storage_bytes
+            or t["rawView"] != ps4_texture_writer.texture_view(layout)
+        ):
+            raise AssetError(f"PS4 {fmt} donor {name} is outside the reviewed native layout")
+        meta[fmt] = (t["formatCode"], t["rawObject"], t["rawView"], t["tileMode"])
+    return meta
+
+
 def convert(source: dict, templates: Path | None, target: str = "ppsa04264-01.010.002") -> tuple[bytes, list[tuple]]:
     """Target dictionary bytes and one report row per texture for a decoded PC dictionary."""
+    from gtavmenu_tools.resources.bc_encode import bc2_to_bc3
+
     limits = replace(Limits(), max_file_bytes=1 << 28, max_total_bytes=1 << 31, max_entries=4096)
     # The writer's 64-texture cap is a host resource bound, not an engine limit (retail vehshare is larger).
     writer.MAX_TEXTURES = MAX_DICTIONARY_TEXTURES
@@ -215,7 +265,7 @@ def convert(source: dict, templates: Path | None, target: str = "ppsa04264-01.01
     ps4 = target_platform(target) == "ps4"
     if ps4 and templates is None:
         if not os.environ.get(PS4_TEMPLATES_ENV):
-            raise SystemExit(
+            raise YtdWriterError(
                 f"PS4 output needs --templates DIR (or {PS4_TEMPLATES_ENV}): the directory holding the stock"
                 " 1.57 vehicles.rpf adder.otd and asea.otd"
             )
@@ -223,24 +273,10 @@ def convert(source: dict, templates: Path | None, target: str = "ppsa04264-01.01
     for texture in source["textures"]:
         if issue := texture_name_issue(texture["name"], SOURCE_NAME_POLICY):
             raise AssetError(f"{texture['name']}: {issue}; repair source dictionary and fragment names together")
-    meta = {}
-    for fmt, (ptd, name) in (PS4_TEMPLATES if ps4 else PS5_TEMPLATES).items():
-        path = (templates / (ptd if ps4 else ptd.removeprefix("build/assets/"))) if templates else ROOT / ptd
-        if ps4:
-            stock = parse_ps4_texture_dictionary(path.read_bytes(), limits)
-            t = next(t for t in stock["textures"] if t["name"] == name)
-            if t["formatCode"] & 0xFF != ps4_texture_writer.FORMAT_CODES[fmt]:
-                raise AssetError(f"PS4 {fmt} donor {name} has the wrong native format")
-            donor_layout = ps4_texture_writer.surface_layout(t["width"], t["height"], t["mipLevels"], fmt)
-            if (
-                t["tileMode"] != ps4_texture_writer.TILE_MODE
-                or t["rawObject"][0x1E] != 13
-                or len(t["allocation"]) != donor_layout.storage_bytes
-                or t["rawView"] != ps4_texture_writer.texture_view(donor_layout)
-            ):
-                raise AssetError(f"PS4 {fmt} donor {name} is outside the reviewed native layout")
-            meta[fmt] = (t["formatCode"], t["rawObject"], t["rawView"], t["tileMode"])
-        else:
+    meta = ps4_donor_metadata(templates, limits) if ps4 else {}
+    if not ps4:
+        for fmt, (ptd, name) in PS5_TEMPLATES.items():
+            path = templates / ptd.removeprefix("build/assets/") if templates else ROOT / ptd
             stock = parse_ps5_texture_dictionary(path.read_bytes(), limits)
             t = next(t for t in stock["textures"] if t["name"] == name)
             meta[fmt] = (t["formatCode"], t["metadata"])
@@ -256,7 +292,7 @@ def convert(source: dict, templates: Path | None, target: str = "ppsa04264-01.01
         elif fmt == "BC7":
             mips, fmt = bc7_to_bc3(texture), "BC3"
         if fmt not in meta:
-            raise SystemExit(f"{texture['name']}: unsupported format {texture['format']}")
+            raise YtdWriterError(f"{texture['name']}: unsupported format {texture['format']}")
         width, height, levels = texture["width"], texture["height"], texture["mipLevels"]
         tile = 5 if min(width, height) >= 64 else 1
         if ps4:
@@ -320,7 +356,7 @@ def convert(source: dict, templates: Path | None, target: str = "ppsa04264-01.01
         parsed = parse_ps5_texture_dictionary(blob, limits)["textures"]
     for t in parsed:
         if t["allocation"] != expected[t["name"]]:
-            raise SystemExit(f"{t['name']}: written allocation differs")
+            raise YtdWriterError(f"{t['name']}: written allocation differs")
         if ps4:
             layout, wanted_mips = expected_ps4_mips[t["name"]]
             if ps4_texture_writer.untile_mips(t["allocation"], layout) != wanted_mips:
@@ -330,11 +366,11 @@ def convert(source: dict, templates: Path | None, target: str = "ppsa04264-01.01
     stream = zlib.decompressobj(-15)
     payload = stream.decompress(blob[16:])
     if not stream.eof:
-        raise SystemExit("writer output does not inflate")
+        raise YtdWriterError("writer output does not inflate")
     packer = zlib.compressobj(9, zlib.DEFLATED, -15)
     blob = blob[:16] + packer.compress(payload) + packer.flush()
     if zlib.decompressobj(-15).decompress(blob[16:]) != payload:
-        raise SystemExit("recompressed payload differs")
+        raise YtdWriterError("recompressed payload differs")
     return blob, report
 
 
@@ -369,7 +405,7 @@ def convert_file(
     names = {t["name"].lower() for t in source["textures"]}
     for texture in extra or []:
         if texture["name"].lower() in names:
-            raise SystemExit(f"{texture['name']}: already in the dictionary")
+            raise YtdWriterError(f"{texture['name']}: already in the dictionary")
         names.add(texture["name"].lower())
     source = source | {"textures": [*source["textures"], *(extra or [])]}
     blob, rows = convert(source, templates, target)
@@ -377,13 +413,14 @@ def convert_file(
     return blob, {"textures": [dict(zip(keys, row, strict=True)) for row in rows], "mipTrims": trims}
 
 
-def main() -> int:
+@exit_on_tool_error
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ytd", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--target",
-        choices=("ppsa04264-01.010.002", "cusa00411-01.57"),
+        choices=pack_targets(),
         default="ppsa04264-01.010.002",
         help="resource platform and object layout (default: PS5)",
     )
@@ -398,7 +435,7 @@ def main() -> int:
         "--embedded", type=Path, action="append", default=[], help="PC fragment whose embedded textures are added"
     )
     parser.add_argument("--embedded-max-size", type=int, help="--max-size for the --embedded textures only")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.output.exists():
         raise SystemExit(f"refusing to overwrite {args.output}")
     extra, duplicates = [], []

@@ -37,10 +37,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import inspect_pc_vehicle_pose as mesh_runner  # noqa: E402
 from gtavmenu_tools import vehicle_contracts  # noqa: E402
 from gtavmenu_tools.asset_formats import Limits, decode_resource  # noqa: E402
-from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
+from gtavmenu_tools.resources import inspect_pc_vehicle_pose as mesh_runner  # noqa: E402
+from gtavmenu_tools.vehicle_repair_inputs import FixtureError, RepairError, copy_fixture, validate_fixture  # noqa: E402
 from repair_pc_seat_mirror import SYSTEM_BASE, pc_walk_args  # noqa: E402
 
 LETTERED = re.compile(r"(misc_)([a-z])")  # generic slots misc_a..misc_z; never semantic names (neon_l, door_dside_f)
@@ -70,7 +72,7 @@ def read_fields(raw: bytes | bytearray, at: int, layout: dict) -> dict:
             continue
         start, size = at + spec["offset"], spec["bytes"]
         if start < 0 or start + size > len(raw):
-            raise SystemExit("skeleton field exceeds resource bounds")
+            raise RepairError("skeleton field exceeds resource bounds")
         chunk = raw[start : start + size]
         out[name] = int.from_bytes(chunk, "little", signed=spec["type"] == "Int16")
     return out
@@ -86,7 +88,7 @@ def repair_skeleton(raw: bytearray, skeleton_at: int, layouts: dict) -> list[dic
     skel = read_fields(raw, skeleton_at, layouts["Skeleton"])
     count, bone_bytes = skel["BonesCount"], layouts["Bone"]["bytes"]
     if not 0 < count <= Limits().max_entries:
-        raise SystemExit("skeleton bone count is empty or exceeds limit")
+        raise RepairError("skeleton bone count is empty or exceeds limit")
     bones_at = skel["BonesPointer"] - SYSTEM_BASE
     bones = []
     for index in range(count):
@@ -95,24 +97,24 @@ def repair_skeleton(raw: bytearray, skeleton_at: int, layouts: dict) -> list[dic
         name_at = bone["NamePointer"] - SYSTEM_BASE
         end = raw.find(0, max(0, name_at), name_at + 256)
         if name_at < 0 or end < name_at or end < 0:
-            raise SystemExit("skeleton bone name is outside bounded resource bytes")
+            raise RepairError("skeleton bone name is outside bounded resource bytes")
         try:
             bone["name"] = bytes(raw[name_at:end]).decode("ascii")
         except UnicodeError:
-            raise SystemExit("skeleton bone name is not ASCII") from None
+            raise RepairError("skeleton bone name is not ASCII") from None
         bones.append(bone)
     capacity, node_layout = skel["BoneTagsCapacity"], layouts["SkeletonBoneTag"]
     if capacity == 0 and count == 1 and skel["BoneTagsPointer"] == 0 and skel.get("BoneTagsCount", 0) == 0:
         return []  # the ordinary skeleton reader admits a single bone without a tag table
     buckets_at = skel["BoneTagsPointer"] - SYSTEM_BASE
     if not 0 < capacity <= Limits().max_entries or buckets_at < 0 or buckets_at + capacity * 8 > len(raw):
-        raise SystemExit("skeleton tag table exceeds resource bounds")
+        raise RepairError("skeleton tag table exceeds resource bounds")
     chain_order, node_of, seen_nodes = [], {}, set()
     for bucket in range(capacity):
         pointer = struct.unpack_from("<Q", raw, buckets_at + bucket * 8)[0]
         while pointer:
             if pointer in seen_nodes or len(seen_nodes) >= count:
-                raise SystemExit("skeleton tag chain cycles, shares nodes or exceeds bone count")
+                raise RepairError("skeleton tag chain cycles, shares nodes or exceeds bone count")
             seen_nodes.add(pointer)
             node = read_fields(raw, pointer - SYSTEM_BASE, node_layout)
             index = node["BoneIndex"]
@@ -122,12 +124,12 @@ def repair_skeleton(raw: bytearray, skeleton_at: int, layouts: dict) -> list[dic
                 or node["BoneTag"] != bones[index]["Tag"]
                 or node["BoneTag"] % capacity != bucket
             ):
-                raise SystemExit("skeleton tag chain disagrees with bone identity or bucket")
+                raise RepairError("skeleton tag chain disagrees with bone identity or bucket")
             chain_order.append(index)
             node_of[node["BoneIndex"]] = (bucket, pointer)
             pointer = node["NextPointer"]
     if len(node_of) != count:
-        raise SystemExit("skeleton tag chains do not uniquely cover bones")
+        raise RepairError("skeleton tag chains do not uniquely cover bones")
     groups: dict[str, list[int]] = {}
     for index, bone in enumerate(bones):
         groups.setdefault(bone["name"], []).append(index)
@@ -139,23 +141,23 @@ def repair_skeleton(raw: bytearray, skeleton_at: int, layouts: dict) -> list[dic
             continue
         family = LETTERED.fullmatch(name)
         if family is None:
-            raise SystemExit(f"duplicate bone {name!r} is not a generic lettered slot (misc_a .. misc_z)")
+            raise RepairError(f"duplicate bone {name!r} is not a generic lettered slot (misc_a .. misc_z)")
         if any(bones[i]["Tag"] != bone_tag(name) for i in members):
-            raise SystemExit(
+            raise RepairError(
                 f"duplicate bone {name!r}: stored tags do not follow the name hash; cannot derive new tags"
             )
         pointers = [bone["NamePointer"] for bone in bones]
         keep = min(members, key=chain_order.index)  # what a PC tag lookup reaches
         for index in sorted(set(members) - {keep}):
             if pointers.count(bones[index]["NamePointer"]) != 1:
-                raise SystemExit(f"bone {index} ({name}) shares its name string with another bone")
+                raise RepairError(f"bone {index} ({name}) shares its name string with another bone")
             free = [
                 family[1] + letter
                 for letter in "abcdefghijklmnopqrstuvwxyz"
                 if family[1] + letter not in names and bone_tag(family[1] + letter) not in tags
             ]
             if not free:
-                raise SystemExit(f"no free name for duplicate bone {index} ({name})")
+                raise RepairError(f"no free name for duplicate bone {index} ({name})")
             new, tag = free[0], bone_tag(free[0])
             names.add(new)
             tags.add(tag)
@@ -182,6 +184,7 @@ def repair_skeleton(raw: bytearray, skeleton_at: int, layouts: dict) -> list[dic
     return renames
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -231,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
         "sourceFixtureManifestSha256": hashlib.sha256((args.fixture / "manifest.json").read_bytes()).hexdigest(),
         "resources": repairs,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "repairs": repairs}))
     return 0
 

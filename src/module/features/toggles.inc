@@ -358,8 +358,8 @@ static uint32_t toggle_ignored_by_all() {
         invoke_void(g_n.set_player_can_be_hassled_by_gangs, player, 1);
     }
   }
-  return ok(action,
-            g_ignored_by_all_enabled ? "ignored by everyone enabled" : "ignored by everyone disabled");
+  return ok(action, g_ignored_by_all_enabled ? "ignored by everyone enabled"
+                                             : "ignored by everyone disabled");
 }
 
 // HUD master + per-element toggles. The overlay itself is drawn by the bridge render
@@ -395,4 +395,3 @@ static uint32_t toggle_hud_distance() {
   return ok(action,
             g_hud_distance_enabled ? "waypoint distance enabled" : "waypoint distance disabled");
 }
-

@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 
 # kPackStoreGates order (src/module/features/custom_rpf.inc): gate name -> lane object.
 STORES = (
@@ -557,7 +558,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(render(result))
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+        write_json(args.json, result, indent=1)
         print(f"[census] json -> {args.json}")
     return 0
 

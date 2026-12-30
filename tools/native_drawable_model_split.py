@@ -20,9 +20,9 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
-import resource_page_layout  # noqa: E402
 from fill_drawable_lods import drawables, encode  # noqa: E402
 from gtavmenu_tools.resource_view import SYS, Resource  # noqa: E402
+from gtavmenu_tools.resources import page_layout  # noqa: E402
 
 LIMIT = 127  # geometry indices 0..126 (0x7f and 0xff stay clear of the signed/none byte values)
 LISTS = (0x50, 0x58, 0x60, 0x68)
@@ -205,14 +205,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     sys_flags, gfx_flags = struct.unpack_from("<II", blob, 8)
     payload = bytearray(r.payload[: r.system])
-    paged = len(resource_page_layout.pages_of(sys_flags)) > 1
+    paged = len(page_layout.pages_of(sys_flags)) > 1
     try:
         if paged:
             trailing_zeros_unreferenced(payload, r.system)
-            alloc = resource_page_layout.TailAllocator.after_used(payload, sys_flags)
+            alloc = page_layout.TailAllocator.after_used(payload, sys_flags)
             lines = split(r, payload, alloc)
             system, sizes = alloc.finish()
-            flags = (sys_flags & 0xF0000000) | resource_page_layout.flags_for_pages(sizes)
+            flags = (sys_flags & 0xF0000000) | page_layout.flags_for_pages(sizes)
         else:
             lines = split(r, payload, Slack(payload, r.system))
             system, flags = bytes(payload), sys_flags

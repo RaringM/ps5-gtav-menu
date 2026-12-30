@@ -42,11 +42,7 @@ enum {
   // the menu is visible, so claiming them carries no fall-through risk.
   GTAV_MENU_COMMAND_LEFT = 16,
   GTAV_MENU_COMMAND_RIGHT = 17,
-  // Legacy diagnostic: try sceKernelLoadStartModule from the already-injected
-  // menu's context and report handle/res via status events. ps5debug-only module
-  // authorization has returned EACCES on the current target; the supported spawn
-  // lane is the etaHEN-loaded game module plus handler-slot queue consumer.
-  GTAV_MENU_COMMAND_LOAD_MODULE = 18,
+  // 18 is reserved: it was a retired diagnostic command; never reuse the id.
   // Test/dev: activate any feature by its GTAV_NATIVE_SHELL_ACTION_* id (argument =
   // action id), routed through gtav_features_activate_param(action, 0). Lets a host
   // script validate each feature on-console one at a time: send activate-action,

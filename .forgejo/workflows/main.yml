@@ -1,0 +1,65 @@
+name: main
+
+# Checks the published source on every push to main and every pull request. It builds the packages and
+# throws them away: only release.yml keeps its result, and neither workflow publishes anything.
+# .github/workflows/ci.yml is the same workflow for GitHub.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: main-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: source checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          # The oldest Python the tools support.
+          python-version: "3.11"
+      - name: Install build prerequisites
+        run: tools/ci/apt-install.sh make
+      - name: Python and shell syntax
+        run: |
+          python -m compileall -q tools
+          for script in menu-ctl.sh tools/ci/*.sh; do bash -n "$script"; done
+      - name: Generated target headers are current
+        run: make target-headers-check
+      - name: Converters start without optional packages
+        run: |
+          for command in map replace override clothing wheels vehicle bounds mapmod weapon model mlo ped author-pack; do
+            python tools/convert.py "$command" --help >/dev/null
+          done
+
+  packages:
+    name: release packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build prerequisites
+        run: tools/ci/apt-install.sh make python3 wget unzip binutils
+      # The pinned toolchains (tools/ci/toolchains.env), as release.yml installs them.
+      - name: Install pinned LLVM
+        run: tools/ci/install-llvm.sh
+      - name: Install pinned PS5 payload SDK
+        run: tools/ci/install-ps5-sdk.sh
+      - name: Install pinned OpenOrbis PS4 toolchain
+        run: tools/ci/install-openorbis.sh
+      - name: Build and verify every release package
+        run: |
+          make package-universal
+          make ps4-plugin-release-all PS4_LLVM_BINDIR="$LLVM_BINDIR"
+          python3 tools/release.py verify-packages

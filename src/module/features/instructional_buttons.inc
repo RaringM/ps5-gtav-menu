@@ -1,7 +1,7 @@
 // Native instructional-button bar: GTA's own "instructional_buttons" Scaleform
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace -- these stay
-// file-local statics sharing g_n / the invoke helpers. Not a standalone TU.
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features -- these
+// stay file-local statics sharing g_n / the invoke helpers. Not a standalone TU.
 //
 // This is the exact widget the pause menu draws along the bottom ("Browse L1/R1 / Back / Select"),
 // so the menu's bottom-right controls strip shows real DualSense button glyphs in the native format
@@ -14,14 +14,15 @@
 // only the final DRAW_SCALEFORM_MOVIE_FULLSCREEN submission moves to the verified render callback;
 // a reader claim prevents it from overlapping a slot rebuild. The worker's only job is to publish
 // an immutable button set. The worker render path calls
-// gtav_features_instructional_active() to suppress its own fallback bar once this one is drawing, so
-// the two never stack. Mirrors the vehicle-preview split (worker publishes, game thread does the
+// gtav_features_instructional_active() to suppress its own fallback bar once this one is drawing,
+// so the two never stack. Mirrors the vehicle-preview split (worker publishes, game thread does the
 // streaming/native work). Inert -- and the publish/active API a stable no-op -- without the gate.
 
 #define GTAV_INSTR_MAX_BUTTONS 6u
 
-#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && \
-    GTAV_MENU_ENABLE_FRAME_HOOK && GTAV_MENU_ENABLE_NATIVE_FEATURES
+#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) &&                       \
+    GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && GTAV_MENU_ENABLE_FRAME_HOOK && \
+    GTAV_MENU_ENABLE_NATIVE_FEATURES
 
 static_assert(__atomic_always_lock_free(sizeof(uint64_t), nullptr),
               "instructional phase publication requires lock-free qwords");
@@ -127,7 +128,7 @@ static void instr_copy_glyph(int control_id, char* dst, size_t cap) {
   dst[0] = '\0';
   if (control_id < 0) return;
   const char* s = invoke_return_ctx<const char*>(0, g_n.get_control_instructional_buttons_string, 2,
-                                                  control_id, 1);
+                                                 control_id, 1);
   if (!s) return;
   size_t i = 0;
   for (; s[i] && i + 1 < cap; ++i) dst[i] = s[i];
@@ -216,8 +217,9 @@ static void instr_rebuild_slots(const InstrButton* buttons, uint32_t count) {
 // change -- bumps the generation so the game thread rebuilds the slots. No native calls here.
 extern "C" void gtav_features_instructional_publish(uint32_t count,
                                                     const GtavInstructionalButton* buttons) {
-#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && \
-    GTAV_MENU_ENABLE_FRAME_HOOK && GTAV_MENU_ENABLE_NATIVE_FEATURES
+#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) &&                       \
+    GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && GTAV_MENU_ENABLE_FRAME_HOOK && \
+    GTAV_MENU_ENABLE_NATIVE_FEATURES
   if (count > GTAV_INSTR_MAX_BUTTONS) count = GTAV_INSTR_MAX_BUTTONS;
   if (!buttons) count = 0u;
   // Detect a change vs the last published set so we do not churn the game-thread rebuild every
@@ -226,8 +228,7 @@ extern "C" void gtav_features_instructional_publish(uint32_t count,
   for (uint32_t i = 0; i < count && !changed; ++i) {
     if (g_instr_worker[i].control != buttons[i].control ||
         g_instr_worker[i].control2 != buttons[i].control2 ||
-        g_instr_worker[i].glyph != buttons[i].glyph ||
-        g_instr_worker[i].label != buttons[i].label)
+        g_instr_worker[i].glyph != buttons[i].glyph || g_instr_worker[i].label != buttons[i].label)
       changed = 1;
   }
   if (changed) {
@@ -250,8 +251,9 @@ extern "C" void gtav_features_instructional_publish(uint32_t count,
 // Worker-safe: 1 while the native Scaleform bar is built + drawing (game thread). The worker render
 // path reads this to stand its own fallback bar down so the two do not overlap.
 extern "C" int gtav_features_instructional_active(void) {
-#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && \
-    GTAV_MENU_ENABLE_FRAME_HOOK && GTAV_MENU_ENABLE_NATIVE_FEATURES
+#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) &&                       \
+    GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && GTAV_MENU_ENABLE_FRAME_HOOK && \
+    GTAV_MENU_ENABLE_NATIVE_FEATURES
   return __atomic_load_n(&g_instr_drawing, __ATOMIC_ACQUIRE) ? 1 : 0;
 #else
   return 0;
@@ -261,11 +263,13 @@ extern "C" int gtav_features_instructional_active(void) {
 // Worker-safe diagnostic snapshot of the Route B Scaleform state (all cached volatiles written by
 // the game-thread tick; no native calls here). Lets the bar show WHY the native glyphs are/aren't
 // up: handle = REQUEST_SCALEFORM_MOVIE result, loaded = HAS_SCALEFORM_MOVIE_LOADED, ready = all
-// scaleform natives resolved, open = menu-open seen by the game thread, draws = DRAW_SCALEFORM calls.
+// scaleform natives resolved, open = menu-open seen by the game thread, draws = DRAW_SCALEFORM
+// calls.
 extern "C" void gtav_features_instructional_debug(int* handle, int* loaded, int* ready, int* open,
                                                   uint32_t* draws) {
-#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && \
-    GTAV_MENU_ENABLE_FRAME_HOOK && GTAV_MENU_ENABLE_NATIVE_FEATURES
+#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) &&                       \
+    GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && GTAV_MENU_ENABLE_FRAME_HOOK && \
+    GTAV_MENU_ENABLE_NATIVE_FEATURES
   if (handle) *handle = __atomic_load_n(&g_instr_dbg_handle, __ATOMIC_RELAXED);
   if (loaded) *loaded = __atomic_load_n(&g_instr_dbg_loaded, __ATOMIC_RELAXED);
   if (ready) *ready = __atomic_load_n(&g_instr_dbg_ready, __ATOMIC_RELAXED);
@@ -280,15 +284,16 @@ extern "C" void gtav_features_instructional_debug(int* handle, int* loaded, int*
 #endif
 }
 
-#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && \
-    GTAV_MENU_ENABLE_FRAME_HOOK && GTAV_MENU_ENABLE_NATIVE_FEATURES
+#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) &&                       \
+    GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && GTAV_MENU_ENABLE_FRAME_HOOK && \
+    GTAV_MENU_ENABLE_NATIVE_FEATURES
 // Game-thread driver, called every frame from gtav_features_game_thread_tick. Requests the movie
 // once, rebuilds the data slots when the worker's published set changes, and draws it fullscreen
-// whenever the worker has published a non-empty set. The worker arbiter publishes the menu-row hints
-// while the panel is open AND a mode's hints while it hides the panel (object move / free cam), so
-// keying on the published count -- not g_menu_open -- lets the bar follow the active mode. The worker
-// publishes count 0 when nothing should show, which stands the bar down. Cheap when idle (a couple of
-// volatile reads + early return).
+// whenever the worker has published a non-empty set. The worker arbiter publishes the menu-row
+// hints while the panel is open AND a mode's hints while it hides the panel (object move / free
+// cam), so keying on the published count -- not g_menu_open -- lets the bar follow the active mode.
+// The worker publishes count 0 when nothing should show, which stands the bar down. Cheap when idle
+// (a couple of volatile reads + early return).
 static void instructional_game_thread_tick(void) {
   InstrButton buttons[GTAV_INSTR_MAX_BUTTONS];
   uint32_t count = 0;
@@ -311,10 +316,12 @@ static void instructional_game_thread_tick(void) {
   // Request only until the movie is resident (requesting every frame is wasteful, and once we hold
   // the handle the streamer keeps it loaded). Re-request if it ever drops (handle goes invalid).
   if (g_instr_handle == 0)
-    g_instr_handle = invoke_return_ctx<int>(0, g_n.request_scaleform_movie, "instructional_buttons");
+    g_instr_handle =
+        invoke_return_ctx<int>(0, g_n.request_scaleform_movie, "instructional_buttons");
   __atomic_store_n(&g_instr_dbg_handle, g_instr_handle, __ATOMIC_RELAXED);
-  const int loaded =
-      g_instr_handle ? invoke_return_ctx<int>(0, g_n.has_scaleform_movie_loaded, g_instr_handle) : 0;
+  const int loaded = g_instr_handle
+                         ? invoke_return_ctx<int>(0, g_n.has_scaleform_movie_loaded, g_instr_handle)
+                         : 0;
   __atomic_store_n(&g_instr_dbg_loaded, loaded ? 1 : 0, __ATOMIC_RELAXED);
   if (!g_instr_handle || !loaded) {
 #if GTAV_MENU_PHASE_DRAW_LIST
@@ -358,8 +365,9 @@ static void instructional_game_thread_tick(void) {
 #endif
 
 extern "C" int gtav_features_instructional_phase_draw(void) {
-#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) && GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && \
-    GTAV_MENU_ENABLE_FRAME_HOOK && GTAV_MENU_ENABLE_NATIVE_FEATURES && GTAV_MENU_PHASE_DRAW_LIST
+#if defined(GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM) &&                       \
+    GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM && GTAV_MENU_ENABLE_FRAME_HOOK && \
+    GTAV_MENU_ENABLE_NATIVE_FEATURES && GTAV_MENU_PHASE_DRAW_LIST
   const uint64_t handle = __atomic_load_n(&g_instr_phase_handle, __ATOMIC_ACQUIRE);
   if (!handle) return 0;
   __atomic_fetch_add(&g_instr_phase_readers, 1u, __ATOMIC_ACQUIRE);

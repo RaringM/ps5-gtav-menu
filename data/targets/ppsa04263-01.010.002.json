@@ -21,7 +21,7 @@
   "build": {
     "channel": "primary",
     "toolchain": {
-      "payloadSdk": "0.44",
+      "payloadSdk": "0.50-12-gca939c8",
       "llvmMajor": 20
     },
     "nativeAddresses": {
@@ -40,7 +40,6 @@
       "toasts": true,
       "vehiclePreview": true,
       "instructionalScaleform": true,
-      "buttonGlyphs": false,
       "scriptGlobals": true,
       "phaseIntercept": true,
       "phaseDrawList": true,
@@ -54,15 +53,18 @@
       "verifyWrites": true,
       "caveBootstrap": true,
       "caveInject": true,
-      "classicInject": false,
       "selfStartWorker": true,
       "installRenderPhase": true
     },
     "customLane": {
       "json": "data/custom_lane/ppsa04264-01.010.002.json",
       "header": "gtavmenu/custom_lane_addresses_ppsa04264-01.010.002_generated.h",
-      "sha256": "10da38aacacd42ab30a35ae5a33df4a7b04452dff0d3d7db0ad25934995b0a82"
+      "sha256": "e262d6b4b01f834036ce3caac16bc07a1687dad3531a694697196b182893105b"
     }
+  },
+  "release": {
+    "order": 2,
+    "selectionTested": true
   },
   "runtime": {
     "productionProfile": "phase-menu",
@@ -89,8 +91,28 @@
     "brokerPatchLen": 14,
     "brokerStolenLen": 16,
     "brokerExpectedBytesCompact": "554889e55350488b05ab0bec034889fb",
+    "scriptRun": {
+      "vtable": "0x3fb3ae0",
+      "entries": [
+        "0x1ca91c0",
+        "0x1ca91d0",
+        "0x1ca9210",
+        "0x3433360",
+        "0x1ca9240"
+      ],
+      "baseVtable": "0x408ce00",
+      "baseEntries": [
+        "0x3433320",
+        "0x3433330",
+        "0x3438220",
+        "0x3433360",
+        "0x3435a10"
+      ],
+      "threadStateOffset": "0x18",
+      "threadHandlerOffset": "0x198",
+      "note": "First five entries of the GtaThread and scrThread vtables; entry 3 is scrThread::Run. Used only when firmware locks the game's code. Derived offline, not hardware-validated."
+    },
     "tlsGameCtxOffset": "0x140",
-    "tlsCtxNativeThreadOffset": "0x198",
     "note": "PPSA04263 01.010.002 has the same accepted loader fingerprints and layout as the pinned PPSA04264 build. Identity, mapping bounds, writes, readback, and restoration remain fail-closed at runtime."
   },
   "renderPhase": {

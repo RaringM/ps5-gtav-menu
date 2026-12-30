@@ -53,15 +53,20 @@ import json
 import math
 import re
 import struct
+import sys
 import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gtavmenu_tools.asset_formats import AssetError, Limits
-from gtavmenu_tools.asset_metadata import parse_xml
-from gtavmenu_tools.hashes import joaat
-from gtavmenu_tools.meta_resource import RESOURCE_BASE, Meta, joaat_cs, stored_deflate
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.asset_formats import AssetError, Limits, next_pow2, page_flags, page_sizes  # noqa: E402
+from gtavmenu_tools.asset_metadata import parse_xml  # noqa: E402
+from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.meta_resource import RESOURCE_BASE, Meta, joaat_cs, stored_deflate  # noqa: E402
 
 FORMAT = "gtavmenu-ytyp/1"
 VERSION = 2
@@ -85,7 +90,6 @@ PAGE_INFO_HEADER, PAGE_INFO_RECORD = 16, 8
 MAX_DEPTH = 8
 MAX_NODES = 200_000
 MAX_XML_BYTES = 64 << 20
-PAGE_FIELDS = ((4, 1), (5, 2), (7, 4), (11, 6), (17, 7), (24, 1), (25, 1), (26, 1), (27, 1))
 
 STRUCT_NAMES = [
     "CMapTypes",
@@ -324,28 +328,12 @@ def _meta(payload: bytes) -> Meta:
 # --------------------------------------------------------------------------- resources
 
 
-def page_sizes(flags: int) -> list[int]:
-    """Largest-first system page sizes of the low 28 RSC7 flag bits."""
-    return [
-        (512 << (flags & 15)) << (8 - rank)
-        for rank, (shift, width) in enumerate(PAGE_FIELDS)
-        for _ in range((flags >> shift) & ((1 << width) - 1))
-    ]
-
-
 def flags_for_pages(sizes: list[int]) -> int:
     """Low 28 flag bits for a largest-first page list, preferring the retail 512-byte base."""
-    for nibble in range(16):
-        base, flags = 512 << nibble, nibble
-        for rank, (shift, width) in enumerate(PAGE_FIELDS):
-            count = sizes.count(base << (8 - rank))
-            if count >= 1 << width:
-                break
-            flags |= count << shift
-        else:
-            if page_sizes(flags) == sizes:
-                return flags
-    raise SpecError(f"no RSC7 flags express pages {sizes}")
+    flags = page_flags(sizes)
+    if flags is None:
+        raise SpecError(f"no RSC7 flags express pages {sizes}")
+    return flags
 
 
 def read_payload(resource: bytes) -> bytes:
@@ -703,10 +691,6 @@ def _align(value: int, align: int) -> int:
     return (value + align - 1) // align * align
 
 
-def _pow2(value: int) -> int:
-    return 1 << max(0, (value - 1).bit_length())
-
-
 def place(objects: list[tuple[str, int, int]]) -> tuple[dict[str, int], list[int]]:
     """Retail page placement: the header at 0, then largest first (stable), first fit over the open
     pages; a new page is the smallest power of two >= 8 KiB that holds the object opening it (the
@@ -721,7 +705,7 @@ def place(objects: list[tuple[str, int, int]]) -> tuple[dict[str, int], list[int
                 break
         else:
             at = _align(header_size if not pages else 0, align)
-            pages.append([max(MIN_PAGE, _pow2(at + size)), 0])
+            pages.append([max(MIN_PAGE, next_pow2(at + size)), 0])
             number = len(pages) - 1
         pages[number][1] = at + size
         where[name] = (number, at)

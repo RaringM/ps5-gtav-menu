@@ -3,7 +3,7 @@
 
 The a80 exhaust parts (vehiclemods/a80_mods.rpf a80_exh_1/2.yft) store bone `exhaust_3`'s inverse
 bind translation with ~1.5e-5 float error, just above the converter pose gate's 1e-5 tolerance
-(tools/pc_transforms_pose.py). This tool writes a new fixture where each selected bone's
+(tools/gtavmenu_tools/resources/pc_transforms_pose.py). This tool writes a new fixture where each selected bone's
 stored inverse translation (M41..M43) is recomputed so that the gate's product (stored inverse x
 global pose) has a zero translation row (float64 solve against the gate's own global pose, then
 float32). Only a precision repair is accepted: every recomputed value
@@ -29,7 +29,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from gtavmenu_tools.vehicle_repair_inputs import FixtureError, copy_fixture, validate_fixture  # noqa: E402
+from gtavmenu_tools.errors import exit_on_tool_error  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
+from gtavmenu_tools.vehicle_repair_inputs import FixtureError, RepairError, copy_fixture, validate_fixture  # noqa: E402
 from repair_pc_seat_mirror import MATRIX_BYTES, SYSTEM_BASE, inspect  # noqa: E402
 
 PRECISION = 1e-4
@@ -38,11 +40,11 @@ PRECISION = 1e-4
 def solve_row(row: list[float], m: list[list[float]]) -> list[float]:
     """x such that x * m = row (3x3, float64, Cramer's rule)."""
     if not all(math.isfinite(v) for v in [*row, *(v for r in m for v in r)]):
-        raise SystemExit("bone inverse solve has non-finite values")
+        raise RepairError("bone inverse solve has non-finite values")
     (a, b, c), (d, e, f), (g, h, i) = m
     det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
     if abs(det) < 1e-6:
-        raise SystemExit("bone global rotation is singular")
+        raise RepairError("bone global rotation is singular")
     inverse = [
         [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
         [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
@@ -61,13 +63,14 @@ def repair_payload(raw: bytearray, header: dict, bone_index: int, global_pose: l
     new = list(struct.unpack("<3f", struct.pack("<3f", *new)))
     old = list(struct.unpack_from("<3f", raw, inverse_at + 12 * 4))
     if not all(math.isfinite(v) for v in old):
-        raise SystemExit(f"bone {bone_index}: non-finite stored inverse translation")
+        raise RepairError(f"bone {bone_index}: non-finite stored inverse translation")
     if any(abs(a - b) > PRECISION for a, b in zip(old, new, strict=True)):
-        raise SystemExit(f"bone {bone_index}: stored inverse translation {old} is not a precision variant of {new}")
+        raise RepairError(f"bone {bone_index}: stored inverse translation {old} is not a precision variant of {new}")
     struct.pack_into("<3f", raw, inverse_at + 12 * 4, *new)
     return {"boneIndex": bone_index, "oldInverseTranslation": old, "newInverseTranslation": new}
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fixture", type=Path, required=True)
@@ -115,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         "sourceFixtureManifestSha256": hashlib.sha256((args.fixture / "manifest.json").read_bytes()).hexdigest(),
         "resources": repairs,
     }
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    write_json(args.output / "manifest.json", manifest, indent=1, sort_keys=True)
     print(json.dumps({"output": str(args.output), "repairs": repairs}))
     return 0
 

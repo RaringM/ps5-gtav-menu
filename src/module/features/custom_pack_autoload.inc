@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included by custom_rpf.inc inside the
+// Source fragment of custom_packs.cpp, textually included by custom_rpf.inc inside the
 // CUSTOM_PACKS branch of the runtime pack lane: the engine lane or the engine-less shell.
 //
 // One-press pack loading (worker state machine) and the Custom Packs page rows. The engine-less
@@ -195,9 +195,9 @@ static uint32_t start_pack_append() {
   g_pack_load_start = start;
   __atomic_store_n(&g_pack_parsed, 1, __ATOMIC_RELEASE);
   pack_scratch_release();
-  pack_world_note("pack add sources=%d->%d archives=%d->%d data=%d->%d labels=%d->%d",
-                  start.source, g_pack.source_count, start.archive, 1 + g_pack.extra_archive_count,
-                  start.data, g_pack.data_count, start.label, g_pack.label_count);
+  pack_world_note("pack add sources=%d->%d archives=%d->%d data=%d->%d labels=%d->%d", start.source,
+                  g_pack.source_count, start.archive, 1 + g_pack.extra_archive_count, start.data,
+                  g_pack.data_count, start.label, g_pack.label_count);
   g_pack_al_row = 0;
   g_pack_al_ticks = 0;
   g_pack_al_sent = 0;
@@ -236,8 +236,8 @@ static void pack_ledger_write() {
   for (int i = 0; i < pack_archive_count() && n < size; ++i)
     n += (size_t)snprintf(text + n, size - n, "%s%d", i ? "," : "", (int)g_rpf_indices[i]);
   if (n < size) n += (size_t)snprintf(text + n, size - n, "\n");
-  if (n >= size || pack_select_publish(GTAV_PACK_LEDGER_PATH ".tmp", GTAV_PACK_LEDGER_PATH, text,
-                                       n) != 0)
+  if (n >= size ||
+      pack_select_publish(GTAV_PACK_LEDGER_PATH ".tmp", GTAV_PACK_LEDGER_PATH, text, n) != 0)
     pack_world_note("pack ledger write failed");
 }
 
@@ -276,8 +276,8 @@ static int pack_ledger_field(const char* text, const char* key, char* out, size_
 // adopt_pack_set). 1 when the adoption started; 0 leaves the ordinary load (no ledger, another
 // game, or packs that changed since). Starts the steps itself when it adopts.
 static int pack_adopt_start() {
-  const int64_t size = pack_select_read(GTAV_PACK_LEDGER_PATH, g_pack_ledger_text,
-                                        sizeof(g_pack_ledger_text) - 1);
+  const int64_t size =
+      pack_select_read(GTAV_PACK_LEDGER_PATH, g_pack_ledger_text, sizeof(g_pack_ledger_text) - 1);
   if (size <= 0) return 0;
   g_pack_ledger_text[size] = '\0';
   char pid[16], packs[sizeof(g_pack_ledger_text)], archives[GTAV_CUSTOM_PACK_ARCHIVE_CAP * 12];
@@ -340,8 +340,8 @@ static void pack_adopt_finish() {
   g_pack_data_loaded = all;
   __atomic_store_n(&g_pack_data_parsed, all, __ATOMIC_RELEASE);
   g_pack_labels_added = g_pack.label_count;
-  snprintf(g_pack_al_status, sizeof(g_pack_al_status), "Ready: kept %d pack%s",
-           g_pack.source_count, g_pack.source_count == 1 ? "" : "s");
+  snprintf(g_pack_al_status, sizeof(g_pack_al_status), "Ready: kept %d pack%s", g_pack.source_count,
+           g_pack.source_count == 1 ? "" : "s");
   char text[GTAV_FEATURE_MESSAGE_LEN];
   snprintf(text, sizeof(text), "Custom packs kept from before the reload: %d%s",
            g_pack.source_count, pack_new_selected_count() ? "; press Add for the new ones" : "");
@@ -357,10 +357,9 @@ static void pack_adopt_finish() {
 // cap or a bad pack.cfg), naming the pack to deselect or reinstall. A load refused before anything
 // reached the game starts over with the current selection; anything registered stays for the
 // process, so after that a load is one-way.
-static uint32_t start_pack_autoload() {
+uint32_t start_pack_autoload() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_PACK_AUTOLOAD;
-  if (!gtav_custom_game_root_available())
-    return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
+  if (!gtav_custom_game_root_available()) return unavailable(action, GTAV_CUSTOM_DATA_UNAVAILABLE);
   if (g_pack_al_state == PACK_AL_FAILED) {
     if (!pack_load_failed_clean())
       return unavailable(action, "Load failed; restart GTA to load again");
@@ -707,7 +706,7 @@ static void pack_revert_tick() {
 }
 #endif
 
-static void pack_autoload_tick() {
+void pack_autoload_tick() {
   ++g_pack_worker_ticks;  // pack root rescan pacing (custom_pack_select.inc)
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
   pack_revert_tick();
@@ -786,8 +785,8 @@ static void pack_autoload_tick() {
       }
       snprintf(g_pack_al_status, sizeof(g_pack_al_status), "Loading: archetypes %u/%d",
                (unsigned)row + 1u, g_pack.typ_count);
-      // Retried: a stock (`retail`) row waits until the previous stock typ is resident, a typ with a
-      // stock dependency (`typdep`) for archetype pool headroom.
+      // Retried: a stock (`retail`) row waits until the previous stock typ is resident, a typ with
+      // a stock dependency (`typdep`) for archetype pool headroom.
       pack_al_send(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_TYP, row,
                    g_pack.typ_retail[row] || g_pack.typ_deps[row][0]);
       if (g_pack_typs_failed & (1ull << row))
@@ -829,7 +828,8 @@ static void pack_autoload_tick() {
       }
       if (row >= (uint32_t)g_pack.map_count) {
         snprintf(g_pack_al_status, sizeof(g_pack_al_status), "Ready: %.38s", g_pack.pack_id);
-        gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_SHELL, "pack autoload done id=%s", g_pack.pack_id);
+        gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_SHELL, "pack autoload done id=%s",
+                           g_pack.pack_id);
         // This load's packs only: an additive load names what it added.
         int kinds[7] = {};
         for (int i = 0; i < g_pack.spawn_count; ++i)
@@ -841,7 +841,8 @@ static void pack_autoload_tick() {
         pack_ptfx_report();
         snprintf(text, sizeof(text),
                  "Custom packs %s: %d vehicles, %d props, %d peds, %d weapons, %d effects, %d maps",
-                 g_pack_load_start.source ? "added" : "ready", kinds[GTAV_CUSTOM_PACK_SPAWN_VEHICLE], kinds[GTAV_CUSTOM_PACK_SPAWN_OBJECT],
+                 g_pack_load_start.source ? "added" : "ready",
+                 kinds[GTAV_CUSTOM_PACK_SPAWN_VEHICLE], kinds[GTAV_CUSTOM_PACK_SPAWN_OBJECT],
                  kinds[GTAV_CUSTOM_PACK_SPAWN_PED], kinds[GTAV_CUSTOM_PACK_SPAWN_WEAPON],
                  kinds[GTAV_CUSTOM_PACK_SPAWN_TIMECYCLE] + kinds[GTAV_CUSTOM_PACK_SPAWN_PTFX],
                  g_pack.map_count);
@@ -863,7 +864,8 @@ static void pack_autoload_tick() {
       // Retried: load_pack_map refuses until every typ row is resident.
       pack_al_send(GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_MAP, row, 1);
       // Waiting for the archetype definitions to become resident is bounded by the overall timeout.
-      if (g_pack_maps_requested & (1u << row)) pack_al_next(PACK_AL_MAP_FINISH, row);
+      if (g_pack_maps_requested & (1u << row))
+        pack_al_next(PACK_AL_MAP_FINISH, row);
       else if (g_pack_maps_failed & (1u << row))
         pack_al_fail("map dependency");
       else if (g_pack_al_ticks > 300u && !g_pack_map_waiting_typs)
@@ -919,8 +921,8 @@ static void pack_autoload_tick() {
 
 // A loaded pack map row's declared place, or a `place` row's (row = GTAV_PACK_PLACE_PARAM + i);
 // 0 when the row has none or the pack is not loaded.
-static int pack_map_place(uint32_t row, int32_t* x, int32_t* y, int32_t* z, const char** text,
-                          int* interior) {
+int pack_map_place(uint32_t row, int32_t* x, int32_t* y, int32_t* z, const char** text,
+                   int* interior) {
   if (row >= GTAV_PACK_PLACE_PARAM) {
     const uint32_t place = row - GTAV_PACK_PLACE_PARAM;
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
@@ -1023,20 +1025,22 @@ extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
   int count = 0;
   const int idle = state == PACK_AL_IDLE && !g_rpf_register_attempted;
   const int nothing_selected = idle && g_pack_selection_valid && g_pack_selected_count == 0;
-  const int unavailable_here = !gtav_custom_game_root_available();
+  const int locked = gtav_frame_hook_code_locked();
+  const int unavailable_here = !gtav_custom_game_root_available() || locked;
   const int adding = pack_adding(state);
   // A failed load stays selectable: its footer names the pack it stopped at (gtav_features_pack_
   // footer) and Cross says to restart GTA.
   GtavPackMenuRow* first = pack_menu_row(
       rows, &count, GTAV_NATIVE_SHELL_ACTION_PACK_AUTOLOAD, 0,
       !unavailable_here && ((idle && !nothing_selected) || adding || state == PACK_AL_FAILED),
-      unavailable_here   ? GTAV_CUSTOM_DATA_UNAVAILABLE
+      locked             ? GTAV_CUSTOM_PACKS_LOCKED
+      : unavailable_here ? GTAV_CUSTOM_DATA_UNAVAILABLE
       : nothing_selected ? "Select packs in Manage Packs first"
                          : "Packs are loading or loaded");
   // The selection's own clash (pack_select_check_selection): the row stays selectable, its footer
   // names the packs and Cross refuses with the fix, before anything loads.
   const int clash = !unavailable_here && idle && !nothing_selected ? g_pack_selection_clash.kind
-                                                                 : PACK_CLASH_NONE;
+                                                                   : PACK_CLASH_NONE;
   if (unavailable_here)
     snprintf(first->label, sizeof(first->label), "Custom packs unavailable");
   else if (nothing_selected)
@@ -1054,8 +1058,7 @@ extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
         gtav_custom_pack_store_reason(g_pack_selection_clash.what, nullptr, 0, nullptr);
     snprintf(first->label, sizeof(first->label), "Load blocked: %s",
              store ? store : "game slots full");
-  }
-  else if (idle)
+  } else if (idle)
     snprintf(first->label, sizeof(first->label), "Load %d selected pack%s", g_pack_selected_count,
              g_pack_selected_count == 1 ? "" : "s");
   else if (adding)
@@ -1086,9 +1089,8 @@ extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
             g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_PTFX)
           continue;
 #endif
-        GtavPackMenuRow* row = pack_menu_row(
-            rows, &count,
-            pack_spawn_action(g_pack.spawns[i].kind), pack_joaat(g_pack.spawns[i].model), ready, not_loaded);
+        GtavPackMenuRow* row = pack_menu_row(rows, &count, pack_spawn_action(g_pack.spawns[i].kind),
+                                             gtav_joaat(g_pack.spawns[i].model), ready, not_loaded);
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
         // A weapon reads as the wheel names it: its pack's label for the meta's HumanNameHash.
         const char* weapon_name = g_pack.spawns[i].kind == GTAV_CUSTOM_PACK_SPAWN_WEAPON && ready
@@ -1103,17 +1105,18 @@ extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
       for (int m = 0; m < g_pack.map_count && count < max; ++m) {
         if (g_pack.map_source[m] != source || !g_pack.map_places[m].text[0]) continue;
-        GtavPackMenuRow* row = pack_menu_row(rows, &count, GTAV_NATIVE_SHELL_ACTION_TELEPORT_PACK_MAP,
-                                             (uint32_t)m, loaded && (g_pack_maps_finished & (1u << m)),
-                                             "Map is not active yet");
+        GtavPackMenuRow* row =
+            pack_menu_row(rows, &count, GTAV_NATIVE_SHELL_ACTION_TELEPORT_PACK_MAP, (uint32_t)m,
+                          loaded && (g_pack_maps_finished & (1u << m)), "Map is not active yet");
         // Under the Locations folder: the place itself is the label.
         snprintf(row->label, sizeof(row->label), "%s", g_pack.map_places[m].text);
       }
 #endif
       for (int p = 0; p < g_pack.place_count && count < max; ++p) {
         if (g_pack.place_source[p] != source) continue;
-        GtavPackMenuRow* row = pack_menu_row(rows, &count, GTAV_NATIVE_SHELL_ACTION_TELEPORT_PACK_MAP,
-                                             GTAV_PACK_PLACE_PARAM + (uint32_t)p, ready, not_loaded);
+        GtavPackMenuRow* row =
+            pack_menu_row(rows, &count, GTAV_NATIVE_SHELL_ACTION_TELEPORT_PACK_MAP,
+                          GTAV_PACK_PLACE_PARAM + (uint32_t)p, ready, not_loaded);
         // Same action as a map row's place, so the menu files it under Locations too.
         snprintf(row->label, sizeof(row->label), "%s", g_pack.places[p].text);
       }
@@ -1133,9 +1136,9 @@ extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
                g_pack_installed_count);
   }
   for (int i = 0; i < g_pack_installed_count && count < max; ++i) {
-    GtavPackMenuRow* row = pack_menu_row(rows, &count, GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_ACTIVE,
-                                         (uint32_t)i, g_pack_selection_valid,
-                                         "Fix packs/active on the host");
+    GtavPackMenuRow* row =
+        pack_menu_row(rows, &count, GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_ACTIVE, (uint32_t)i,
+                      g_pack_selection_valid, "Fix packs/active on the host");
     snprintf(row->label, sizeof(row->label), "%.47s", g_pack_installed[i]);
     row->toggle = pack_select_is_active(g_pack_installed[i]);
   }
@@ -1145,15 +1148,15 @@ extern "C" int gtav_features_pack_menu(GtavPackMenuRow* rows, int max) {
   const int target = pack_uninstall_target();
   if (target >= 0 && count < max) {
     const int running = pack_autoload_running();
-    GtavPackMenuRow* row =
-        pack_menu_row(rows, &count, GTAV_NATIVE_SHELL_ACTION_UNINSTALL_PACK, 0,
-                      g_pack_selection_valid && !running,
-                      running ? "Wait for the pack load to finish" : "Fix packs/active on the host");
+    GtavPackMenuRow* row = pack_menu_row(
+        rows, &count, GTAV_NATIVE_SHELL_ACTION_UNINSTALL_PACK, 0,
+        g_pack_selection_valid && !running,
+        running ? "Wait for the pack load to finish" : "Fix packs/active on the host");
     snprintf(row->label, sizeof(row->label), "Uninstall: %.36s", g_pack_installed[target]);
   }
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
-  // Once packs with stock overrides are registered (the load re-points them): put those stock assets
-  // back (two-press confirm, param 0). The game thread refuses while any of them is in use.
+  // Once packs with stock overrides are registered (the load re-points them): put those stock
+  // assets back (two-press confirm, param 0). The game thread refuses while any of them is in use.
   if (g_rpf_index >= 0 && !pack_autoload_running() &&
       __atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE) && g_pack.override_count > 0 &&
       count < max) {
@@ -1210,9 +1213,8 @@ extern "C" const char* gtav_features_pack_footer(uint32_t action, uint32_t param
              g_pack_selected[clash.other], g_pack_selected[clash.pack], clash.what);
   else if (clash.kind == PACK_CLASH_STORE)  // the footer has room for every pack id
     pack_store_clash_text(clash, g_pack_selected, 0, text, sizeof(text));
-  else if (const char* why = clash.kind != PACK_CLASH_BUSY
-                                 ? pack_clash_text(clash, g_pack_selected, 0)
-                                 : nullptr)
+  else if (const char* why =
+               clash.kind != PACK_CLASH_BUSY ? pack_clash_text(clash, g_pack_selected, 0) : nullptr)
     snprintf(text, sizeof(text), "%s", why);
   else
 #if GTAV_MENU_CUSTOM_PACK_ENGINE
@@ -1228,7 +1230,7 @@ extern "C" const char* gtav_features_pack_footer(uint32_t action, uint32_t param
 // in `*ready` whether the packs are loaded (the model can be created). 0 while no pack set is
 // parsed (before Load, g_pack is the selection check's scratch) or when no row declares the model.
 // Any thread: the set is written only before g_pack_parsed is published; reads stay in bounds.
-static int scene_pack_model(uint32_t model, const char** pack_id, const char** name, int* ready) {
+int scene_pack_model(uint32_t model, const char** pack_id, const char** name, int* ready) {
   if (!model || !__atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE)) return 0;
   const int count = g_pack.spawn_count < (int)GTAV_CUSTOM_PACK_SPAWN_CAP
                         ? g_pack.spawn_count
@@ -1241,7 +1243,7 @@ static int scene_pack_model(uint32_t model, const char** pack_id, const char** n
     const int source = g_pack.spawn_source[i];
     if (source >= g_pack.source_count || source >= (int)GTAV_CUSTOM_PACK_ACTIVE_MAX ||
         memchr(g_pack.spawns[i].model, 0, sizeof(g_pack.spawns[i].model)) == nullptr ||
-        pack_joaat(g_pack.spawns[i].model) != model)
+        gtav_joaat(g_pack.spawns[i].model) != model)
       continue;
     if (pack_id) *pack_id = g_pack.source_ids[source];
     if (name) *name = g_pack.spawns[i].model;

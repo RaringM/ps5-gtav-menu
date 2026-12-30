@@ -15,6 +15,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .io import write_json
+
 
 def process_start(pid: int) -> str | None:
     """The process's start time (a stable identity beside the pid), or None when it is gone or a zombie."""
@@ -87,7 +89,7 @@ def read_records(path: Path) -> dict | None:
 def write_records(data: dict, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    write_json(temp, data, indent=1)
     temp.replace(path)
 
 

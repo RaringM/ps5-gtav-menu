@@ -3,8 +3,12 @@
 The `tools/` folder holds the Python scripts behind `menu-ctl.sh`, the converters, and the build
 and release steps. You rarely run them directly: `./menu-ctl.sh help` lists the host commands,
 and each command below names the script it runs. Every script prints its options with `--help`.
-They need Python 3.11+; the model converters also need NumPy (`python3 -m pip install numpy`).
+They need Python 3.11+; the model converters also need NumPy and Pillow
+(`python3 -m pip install -r requirements.txt`).
 Run them from the repository root.
+
+Every script exits with 0 on success, 1 when it refuses an input or fails (the message says why)
+and 2 on a usage error (an unknown option or a missing argument).
 
 ## Packs
 
@@ -22,11 +26,15 @@ Run them from the repository root.
 
 ## Converters (PC mods to packs)
 
+`convert.py` runs every `convert-*` and `author-*` command for `menu-ctl.sh`, and on its own takes the same
+commands (`convert.py map` for `convert-map`, `convert.py author-pack labels` for `author-labels`). The converters
+it runs:
+
 | Script | Command |
 | --- | --- |
 | `convert_vehicle.py` | `convert-vehicle`: an add-on car, bike or emergency vehicle |
 | `convert_vehicle_replace.py` | `convert-replace`: a car shipped under a stock name |
-| `convert_override.py` | `convert-override`: a replacement of another reviewed stock asset |
+| `convert_override.py` | `convert-override`: a replacement of another supported stock asset |
 | `convert_pc_clothing.py` | `convert-clothing`: clothing for a story character or a freemode ped |
 | `convert_pc_ped.py` | `convert-ped`: an add-on ped |
 | `convert_pc_wheel.py` | `convert-wheels`: the rims a car mod ships |
@@ -78,7 +86,8 @@ These run from `make` (see [Building from source](building.md)):
 ## Libraries
 
 The remaining scripts are modules the converters import. `gtavmenu_tools/` is the shared package
-(resource formats, archives, pack descriptors, target manifests, console I/O). The flat modules
-read and write game resources: `pc_*` read PC resources, `native_*` and `gen9_*` build and verify
-the console forms, `repair_pc_*` fix known exporter quirks in PC models (selected with
-`--repair NAME`), and `resource_*`, `shader_*` and `texture_*` hold the shared format rules.
+(resource formats, archives, pack descriptors, target manifests, console I/O).
+`gtavmenu_tools/resources/` reads and writes game resources: `pc_*` read PC resources, `native_*`
+and `gen9_*` build and verify the console forms, and `resource_*`, `shader_*` and `texture_*` hold
+the shared format rules. The flat `repair_pc_*` scripts fix known exporter quirks in PC models
+(selected with `--repair NAME`).

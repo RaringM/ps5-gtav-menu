@@ -18,6 +18,9 @@
 #define GTAV_CUSTOM_DATA_UNAVAILABLE \
   "Custom packs unavailable: share /data via ShadowMountPlus/HEN, restart GTA"
 #endif
+// Custom packs on a copy whose code the console has locked (gtav_frame_hook_code_locked). Same
+// length limit.
+#define GTAV_CUSTOM_PACKS_LOCKED "Custom packs unavailable: the console locks this copy's code"
 // The two Custom Packs info rows under that refusal: how to get /data, then what to do next.
 #ifndef GTAV_CUSTOM_DATA_FIX_ROW
 #define GTAV_CUSTOM_DATA_FIX_ROW "Enable shared /data (SMP/HEN)"

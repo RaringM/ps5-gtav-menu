@@ -7,11 +7,18 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
-from gtavmenu_tools.etahen import HEADER_SIZE, inspect_container, validate_elf, validate_metadata
-from gtavmenu_tools.target_profile import expected_build_config
-from gtavmenu_tools.universal_package import (
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.etahen import HEADER_SIZE, inspect_container, validate_elf, validate_metadata  # noqa: E402
+from gtavmenu_tools.release_targets import release_targets  # noqa: E402
+from gtavmenu_tools.target_profile import expected_build_config  # noqa: E402
+from gtavmenu_tools.universal_package import (  # noqa: E402
     LAYOUTS,
     REPO_ROOT,
     UniversalPackageError,
@@ -37,17 +44,48 @@ def package_manifest_path(output: Path) -> Path:
     return output.with_name(f"{output.name}.package-manifest.json")
 
 
+def _join(items: list[str], conjunction: str) -> str:
+    """``a``, ``a and b``, ``a, b, and c``."""
+    if len(items) < 3:
+        return f" {conjunction} ".join(items)
+    return f"{', '.join(items[:-1])}, {conjunction} {items[-1]}"
+
+
+def _count(n: int) -> str:
+    words = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    return words[n] if n < len(words) else str(n)
+
+
+def render_opening(targets=None) -> str:
+    """The README's first paragraph, from the release targets (data/targets/*.json `release`)."""
+    targets = release_targets() if targets is None else targets
+    labels = [f"**{target.label}**" for target in targets]
+    packs = list(dict.fromkeys(t.version for t in targets if "customLane" in t.manifest.get("build", {})))
+    pools = list(dict.fromkeys(t.version for t in targets if "bootPools" in t.manifest.get("build", {})))
+    tested = [target.label for target in targets if target.selection_tested]
+    untested = [target.label for target in targets if not target.selection_tested]
+    sentences = [f"Automatically selects {_join(labels, 'or')}. Other title/build combinations refuse."]
+    if packs:
+        sentences.append(
+            f"Custom asset packs require {_join(packs, 'or')} and the console `/data` shared with GTA through "
+            "ShadowMountPlus or the HEN setup. Without shared game `/data`, the regular menu remains usable, "
+            "with custom assets unavailable."
+        )
+    if pools:
+        sentences.append(
+            f"On {_join(pools, 'and')} the loader also raises the game's asset-pool limits for larger packs, "
+            "provided it is running before GTA starts; started after GTA, it keeps the stock limits."
+        )
+    sentences.append(f"All {_count(len(targets))} workers are embedded; no separate worker upload is needed.")
+    if tested:
+        sentences.append(f"Selection has been tested on a console for {_join(tested, 'and')}.")
+    if untested:
+        sentences.append(f"Selection of {_join(untested, 'and')} has not been tested on a console yet.")
+    return textwrap.fill(" ".join(sentences), width=100, break_long_words=False, break_on_hyphens=False) + "\n"
+
+
 def render_readme(delivery: str) -> str:
-    opening = """Automatically selects **PPSA04264 01.005.000**, **PPSA04264 01.010.002**,
-**PPSA04263 01.010.002**, or **PPSA04264 01.011.001**. Other title/build combinations refuse.
-Custom asset packs require 01.010.002 or 01.011.001 and the console `/data` shared with GTA through
-ShadowMountPlus or the HEN setup. Without shared game `/data`, the regular menu remains usable, with
-custom assets unavailable. On 01.011.001 the loader also raises the game's asset-pool limits for
-larger packs, provided it is running before GTA starts; started after GTA, it keeps the stock limits.
-All four workers are embedded; no separate worker upload is needed.
-Selection has been tested on both 01.010.002 titles; 01.005.000 and 01.011.001 selection remain
-untested on hardware.
-"""
+    opening = render_opening()
     steps = {
         "standalone": """1. Deploy `gtav-menu-daemon.elf` with a PS5 payload manager before starting GTA V.
 2. Start Story Mode. After the injection notification, open the menu with **R1 + D-pad Left**.
@@ -137,6 +175,7 @@ def stage_package(
         "verify_writes": 1,
         "native_pins": 1,
         "boot_pools": 1,
+        "pretend_locked": 0,
         "registrySha256": sha256(inventory.read_bytes()),
     }
     for key, value in required_config.items():

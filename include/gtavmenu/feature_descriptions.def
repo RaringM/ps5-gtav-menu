@@ -10,7 +10,7 @@
  *
  * The name maps to GTAV_NATIVE_SHELL_ACTION_<ENUM_SUFFIX> in include/gtavmenu/native_bridge.h.
  * Only actions that need a non-empty footer string are listed; any leaf menu row missing
- * here renders a blank footer and is caught by tests/test_item_description_coverage.py.
+ * here renders a blank footer and is caught by tests/runtime/test_item_description_coverage.py.
  * Rows handled BEFORE the switch -- unavailable rows (their unavailable_reason) and
  * SHELL_ROW_SUBMENU ("Open this submenu") -- are intentionally not listed here.
  *

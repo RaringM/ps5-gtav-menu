@@ -5,9 +5,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from gtavmenu_tools.etahen import encode_plugin, inspect_container
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.etahen import encode_plugin, inspect_container  # noqa: E402
 
 
 def write_plugin(elf: Path, output: Path, *, plugin_id: str, version: str) -> dict[str, int | str]:
@@ -20,13 +25,13 @@ def write_plugin(elf: Path, output: Path, *, plugin_id: str, version: str) -> di
     return result
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--plugin-id", required=True)
     parser.add_argument("--version", required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         result = write_plugin(args.elf, args.output, plugin_id=args.plugin_id, version=args.version)
     except (OSError, ValueError) as exc:

@@ -1,7 +1,7 @@
 // World spectacle (Wind / Camera Shake / Fireworks).
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace (shares g_n /
-// the invoke helpers / Vec3 / list_step / ok/unavailable/failed). Not a standalone TU.
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features (shares
+// g_n / the invoke helpers / Vec3 / list_step / ok/unavailable/failed). Not a standalone TU.
 //
 // Three world-effect toys under World > Spectacle:
 //   - Wind        : worker-safe global wind-speed setter (same class as Weather/Time).
@@ -48,7 +48,8 @@ static uint32_t cycle_wind(uint32_t param) {
 }
 
 // Camera shake: stage the mode; the game-thread tick applies it. A non-Off level is refused until
-// the frame hook is live (SHAKE_GAMEPLAY_CAM is a render-script effect), mirroring cycle_fly_mode().
+// the frame hook is live (SHAKE_GAMEPLAY_CAM is a render-script effect), mirroring
+// cycle_fly_mode().
 static uint32_t cycle_cam_shake(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_CYCLE_CAM_SHAKE;
   const uint32_t count = (uint32_t)(sizeof(kCamShakeLevels) / sizeof(kCamShakeLevels[0]));
@@ -71,18 +72,19 @@ static const float GTAV_FIREWORKS_SCALE = 3.0f;
 // near-black default tint that made it invisible). RGB 0..1.
 static const struct {
   float r, g, b;
-} kFireworkColours[] = {{1.0f, 0.2f, 0.2f}, {0.2f, 0.5f, 1.0f}, {0.3f, 1.0f, 0.3f}, {1.0f, 0.85f, 0.2f}};
+} kFireworkColours[] = {
+    {1.0f, 0.2f, 0.2f}, {0.2f, 0.5f, 1.0f}, {0.3f, 1.0f, 0.3f}, {1.0f, 0.85f, 0.2f}};
 static uint32_t g_firework_colour_index = 0;
 
 // Game-thread driver: re-trigger the selected camera shake periodically so it is sustained as a
 // repeating rumble. Cheap when Off (one volatile read + early return).
 //
-// SHAKE_GAMEPLAY_CAM("SMALL_EXPLOSION_SHAKE", ...) starts a ONE-SHOT, time-enveloped shake that ramps
-// up then decays over ~1 s. Re-invoking it every single frame restarted that envelope at t=0 every
-// frame, pinning the camera at the near-zero start of the ramp -> no perceptible shake (the reported
-// bug). Instead fire it once every GTAV_CAM_SHAKE_PERIOD frames, so each impulse plays its full
-// envelope before the next re-trigger -- a steady rumble. (A constant-amplitude hold would need the
-// unbound SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE native; the frame-divider needs none.)
+// SHAKE_GAMEPLAY_CAM("SMALL_EXPLOSION_SHAKE", ...) starts a ONE-SHOT, time-enveloped shake that
+// ramps up then decays over ~1 s. Re-invoking it every single frame restarted that envelope at t=0
+// every frame, pinning the camera at the near-zero start of the ramp -> no perceptible shake (the
+// reported bug). Instead fire it once every GTAV_CAM_SHAKE_PERIOD frames, so each impulse plays its
+// full envelope before the next re-trigger -- a steady rumble. (A constant-amplitude hold would
+// need the unbound SET_GAMEPLAY_CAM_SHAKE_AMPLITUDE native; the frame-divider needs none.)
 static const uint32_t GTAV_CAM_SHAKE_PERIOD = 36u;  // ~0.6 s at 60 fps between impulses
 static void spectacle_game_thread_tick(void) {
   const uint32_t count = (uint32_t)(sizeof(kCamShakeLevels) / sizeof(kCamShakeLevels[0]));
@@ -128,10 +130,10 @@ static uint32_t spawn_fireworks() {
   // invisible against the sky (the reported "audible but invisible" firework). Cycle the colour so
   // repeated launches vary. SET_PARTICLE_FX_NON_LOOPED_COLOUR(r, g, b) in 0..1.
   if (g_n.set_particle_fx_non_looped_colour) {
-    const uint32_t ci =
-        g_firework_colour_index % (uint32_t)(sizeof(kFireworkColours) / sizeof(kFireworkColours[0]));
-    invoke_void(g_n.set_particle_fx_non_looped_colour, kFireworkColours[ci].r, kFireworkColours[ci].g,
-                kFireworkColours[ci].b);
+    const uint32_t ci = g_firework_colour_index %
+                        (uint32_t)(sizeof(kFireworkColours) / sizeof(kFireworkColours[0]));
+    invoke_void(g_n.set_particle_fx_non_looped_colour, kFireworkColours[ci].r,
+                kFireworkColours[ci].g, kFireworkColours[ci].b);
     g_firework_colour_index++;
   }
   invoke_return<int>(g_n.start_particle_fx_non_looped_at_coord, kFireworksEffect, c.x, c.y,
@@ -139,9 +141,9 @@ static uint32_t spawn_fireworks() {
   return ok(action, "fireworks");
 }
 #else
-// spectacle_game_thread_tick is called only from the frame-hook-gated gtav_features_game_thread_tick
-// (like noclip/fly/gun), so it has no no-hook definition. spawn_fireworks is reached from the
-// always-compiled run_gated_action, so it needs a no-hook stub.
+// spectacle_game_thread_tick is called only from the frame-hook-gated
+// gtav_features_game_thread_tick (like noclip/fly/gun), so it has no no-hook definition.
+// spawn_fireworks is reached from the always-compiled run_gated_action, so it needs a no-hook stub.
 static uint32_t spawn_fireworks() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_SPAWN_FIREWORKS, "needs main-thread hook");
 }

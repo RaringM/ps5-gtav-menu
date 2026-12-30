@@ -1,6 +1,6 @@
 // Companions / bodyguards.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace.
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features.
 // Bodyguards are created on the game thread, tracked in a fixed roster, and joined to the
 // player's group when the group natives resolve.
 
@@ -70,19 +70,16 @@ static const BodyguardAggressionPreset kBodyguardAggression[] = {
 // loadout needs no GET_HASH_KEY on the game thread. CARBINE is the default so newly spawned
 // guards can actually defend the player out of the box.
 static const BodyguardWeaponPreset kBodyguardWeapons[] = {
-    {"CARBINE", 0x83BF0278u, 500},   // WEAPON_CARBINERIFLE
-    {"PISTOL", 0x1B06D571u, 250},    // WEAPON_PISTOL
-    {"SMG", 0x2BE6766Bu, 600},       // WEAPON_SMG
-    {"MICRO SMG", 0x13532244u, 500}, // WEAPON_MICROSMG
-    {"SHOTGUN", 0x1D073A89u, 100},   // WEAPON_PUMPSHOTGUN
-    {"UNARMED", 0u, 0},              // melee only
+    {"CARBINE", 0x83BF0278u, 500},    // WEAPON_CARBINERIFLE
+    {"PISTOL", 0x1B06D571u, 250},     // WEAPON_PISTOL
+    {"SMG", 0x2BE6766Bu, 600},        // WEAPON_SMG
+    {"MICRO SMG", 0x13532244u, 500},  // WEAPON_MICROSMG
+    {"SHOTGUN", 0x1D073A89u, 100},    // WEAPON_PUMPSHOTGUN
+    {"UNARMED", 0u, 0},               // melee only
 };
 static const CruiseSpeedPreset kCruiseSpeeds[] = {
-    {"20 KM/H", 5.56f},
-    {"40 KM/H", 11.11f},
-    {"60 KM/H", 16.67f},
-    {"80 KM/H", 22.22f},
-    {"120 KM/H", 33.33f},
+    {"20 KM/H", 5.56f},  {"40 KM/H", 11.11f},  {"60 KM/H", 16.67f},
+    {"80 KM/H", 22.22f}, {"120 KM/H", 33.33f},
 };
 
 // Bodyguard combat accuracy (SET_PED_ACCURACY hit-chance %). Without this, spawned guards use
@@ -265,7 +262,8 @@ static int bodyguard_natives_ready(void) {
 
 static void configure_bodyguard(int guard, int player_ped) {
   if (g_n.set_entity_as_mission_entity) invoke_void(g_n.set_entity_as_mission_entity, guard, 1, 1);
-  if (g_n.set_ped_max_health) invoke_void(g_n.set_ped_max_health, guard, selected_bodyguard_health());
+  if (g_n.set_ped_max_health)
+    invoke_void(g_n.set_ped_max_health, guard, selected_bodyguard_health());
   if (g_n.set_entity_health) invoke_void(g_n.set_entity_health, guard, selected_bodyguard_health());
   if (g_n.set_ped_armour) invoke_void(g_n.set_ped_armour, guard, selected_bodyguard_armor());
   if (g_n.set_entity_invincible) {
@@ -279,7 +277,8 @@ static void configure_bodyguard(int guard, int player_ped) {
     if (group) {
       invoke_void(g_n.set_ped_as_group_member, guard, group);
       if (g_n.set_ped_never_leaves_group) invoke_void(g_n.set_ped_never_leaves_group, guard, 1);
-      if (g_n.set_group_formation) invoke_void(g_n.set_group_formation, group, selected_bodyguard_formation());
+      if (g_n.set_group_formation)
+        invoke_void(g_n.set_group_formation, group, selected_bodyguard_formation());
       if (g_n.set_group_separation_range) invoke_void(g_n.set_group_separation_range, group, 25.0f);
     }
   }
@@ -294,7 +293,8 @@ static uint32_t spawn_bodyguard_model_hash(uint32_t model, int allow_block) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD;
   g_state.last_param = model;
   bodyguard_roster_cull();
-  if (g_bodyguard_count >= GTAV_BODYGUARD_ROSTER_MAX) return failed(action, "bodyguard roster full");
+  if (g_bodyguard_count >= GTAV_BODYGUARD_ROSTER_MAX)
+    return failed(action, "bodyguard roster full");
   if (!bodyguard_natives_ready()) return unavailable(action, "missing bodyguard natives");
   if (g_n.is_model_valid && !invoke_return<int>(g_n.is_model_valid, model)) {
     return failed(action, "model not valid");
@@ -313,13 +313,11 @@ static uint32_t spawn_bodyguard_model_hash(uint32_t model, int allow_block) {
   const int worker = allow_block;
   int guard = invoke_return_ctx<int>(worker, g_n.create_ped, 4, (int)model, sx, sy, sz, 0.0f, 0, 0);
   if (!guard) {
-    if (g_n.set_model_as_no_longer_needed)
-      invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+    if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
     return failed(action, "create bodyguard failed");
   }
   configure_bodyguard(guard, player_ped);
-  if (g_n.set_model_as_no_longer_needed)
-    invoke_void_ctx(worker, g_n.set_model_as_no_longer_needed, model);
+  if (g_n.set_model_as_no_longer_needed) release_vehicle_model(worker, model);
   bodyguard_roster_add(guard);
   char msg[GTAV_FEATURE_MESSAGE_LEN];
   snprintf(msg, sizeof(msg), "bodyguard spawned (%d/%d)", g_bodyguard_count,
@@ -328,49 +326,12 @@ static uint32_t spawn_bodyguard_model_hash(uint32_t model, int allow_block) {
 }
 
 static void run_bodyguard_spawn_job(uint32_t model) {
-  static ModelStreamJob job;
-  // One gate, which also adopts the model and arms the wall-clock budget. This job used to arm its
-  // own deadline ABOVE the gate, where a queue-full requeue cleared `pending` and the next fire
-  // re-armed it -- so the budget could be pushed out indefinitely.
-  if (model_stream_defer_to_next_frame(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, model, &job))
-    return;
-  if (!bodyguard_natives_ready()) {
-    job.pending = 0;
-    unavailable(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "missing bodyguard natives");
-    return;
-  }
-  if (g_n.is_model_valid && !invoke_return_ctx<int>(0, g_n.is_model_valid, model)) {
-    job.pending = 0;
-    failed(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "model not valid");
-    return;
-  }
-  if (g_n.is_model_in_cdimage && !invoke_return_ctx<int>(0, g_n.is_model_in_cdimage, model)) {
-    job.pending = 0;
-    failed(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "model not in cdimage");
-    return;
-  }
-  switch (model_stream_step(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, model, &job)) {
-    case MODEL_STREAM_LOADED:
-      break;
-    case MODEL_STREAM_PENDING:
-      if (model_stream_should_report_pending(&job))
-        ok(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "model pending");
-      return;
-    case MODEL_STREAM_QUEUE_FULL:
-      failed(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "main-thread job queue full");
-      return;
-    case MODEL_STREAM_NO_HOOK:
-      failed(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "frame hook unavailable");
-      return;
-    case MODEL_STREAM_TIMEOUT:
-      failed(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "model not loaded");
-      return;
-    case MODEL_STREAM_NOT_RESIDENT:
-      failed(GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD, "model not streamed in");
-      return;
-  }
-  spawn_bodyguard_model_hash(model, /*allow_block=*/0);
-  job.pending = 0;
+  const uint32_t action = GTAV_NATIVE_SHELL_ACTION_SPAWN_BODYGUARD;
+  const uint32_t token = spawn_request_create(model, nullptr, action);
+  if (token)
+    run_vehicle_spawn_request(token);
+  else
+    failed(action, "spawn request capacity unavailable");
 }
 
 static uint32_t cycle_bodyguard_health(uint32_t param) {
@@ -439,13 +400,14 @@ static uint32_t toggle_bodyguard_invincible() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_TOGGLE_BODYGUARD_INVINCIBLE;
   if (!g_n.set_entity_invincible) return unavailable(action, "missing invincible native");
   g_bodyguard_invincible_enabled = !g_bodyguard_invincible_enabled;
-  return ok(action, g_bodyguard_invincible_enabled ? "bodyguards invincible"
-                                                  : "bodyguards vulnerable");
+  return ok(action,
+            g_bodyguard_invincible_enabled ? "bodyguards invincible" : "bodyguards vulnerable");
 }
 
 static uint32_t toggle_bodyguard_blips() {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_TOGGLE_BODYGUARD_BLIPS;
-  if (!g_n.add_blip_for_entity || !g_n.remove_blip) return unavailable(action, "missing blip natives");
+  if (!g_n.add_blip_for_entity || !g_n.remove_blip)
+    return unavailable(action, "missing blip natives");
   g_bodyguard_blips_enabled = !g_bodyguard_blips_enabled;
   // The blips themselves are created/removed on the next game-thread bodyguard tick (HUD natives
   // mutate render state, so they ride the tick, not the worker).
@@ -486,7 +448,8 @@ static int dismiss_bodyguards_core(void) {
     int guard = g_bodyguard_roster[i];
     bodyguard_drop_blip(i);  // remove the minimap blip before the handle goes away
     if (!roster_handle_alive(guard)) continue;
-    if (g_n.set_entity_as_mission_entity) invoke_void(g_n.set_entity_as_mission_entity, guard, 1, 1);
+    if (g_n.set_entity_as_mission_entity)
+      invoke_void(g_n.set_entity_as_mission_entity, guard, 1, 1);
     invoke_void(g_n.delete_ped, (void*)&guard);
     ++deleted;
   }
@@ -543,9 +506,9 @@ static void bodyguard_ensure_blip(int idx, int guard) {
   int blip = invoke_return<int>(g_n.add_blip_for_entity, guard);
   if (!blip) return;
   g_bodyguard_blip[idx] = blip;
-  if (g_n.set_blip_sprite) invoke_void(g_n.set_blip_sprite, blip, 1);       // standard dot
+  if (g_n.set_blip_sprite) invoke_void(g_n.set_blip_sprite, blip, 1);  // standard dot
   if (g_n.set_blip_as_friendly) invoke_void(g_n.set_blip_as_friendly, blip, 1);
-  if (g_n.set_blip_colour) invoke_void(g_n.set_blip_colour, blip, 2);       // green = ally
+  if (g_n.set_blip_colour) invoke_void(g_n.set_blip_colour, blip, 2);  // green = ally
 }
 
 // joaat("FIRING_PATTERN_FULL_AUTO") -- the firing pattern handed to TASK_SHOOT_AT_ENTITY so guards

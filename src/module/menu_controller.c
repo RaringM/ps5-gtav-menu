@@ -497,7 +497,7 @@ static uint32_t parse_command_text(const char* command) {
 // Canonical list of every menu command: the switch below routes each
 // GTAV_MENU_COMMAND_* (navigation, toggles, parameterized commands) to its
 // handler. New commands are added here and named in command_mailbox.c. Platform-only commands
-// (render probes, the spawn-module loader) are offered to the platform first.
+// (render probes) are offered to the platform first.
 static const char* dispatch_menu_command(uint32_t command, uint64_t argument, const char* source) {
   if (g_ops.dispatch_extra) {
     const char* handled = g_ops.dispatch_extra(command, argument, source);

@@ -1,388 +1,670 @@
-/* feature_actions.def -- single source of truth for menu action -> snake_case names.
+/* feature_actions.def -- single source of truth for the menu's shell actions: each action's id
+ * and its snake_case telemetry name.
  *
  * This is an "X-macro" table: a plain list of data, included more than once with the
- * row macros defined differently each time. The feature layer (features.cpp) and the
+ * row macros defined differently each time. include/gtavmenu/native_bridge.h builds the
+ * GTAV_NATIVE_SHELL_ACTION_* enum from it, and the feature layer (features.cpp) and the
  * render bridge (native_bridge.cpp) both build their action-name lookup from THIS list,
- * so the two can never drift apart -- and adding a feature name is a one-line edit here
- * instead of two parallel switch cases that have to be kept in sync by hand.
+ * so none of them can drift apart.
  *
- *   GTAV_ACTION_NAME(ENUM_SUFFIX, "snake_name")  one action id -> one telemetry name
- *   GTAV_MOD_SLOT_NAME("snake_name")             one entry of the contiguous mod-slot range
+ *   GTAV_ACTION_NAME(ENUM_SUFFIX, id, "snake_name")    one action: its id and telemetry name
+ *   GTAV_MOD_SLOT_NAME(ENUM_SUFFIX, id, "snake_name")  one entry of the contiguous mod-slot range
+ *
+ * The ids are a STABLE wire + save ABI (saved profiles, mailbox / ps5debug commands, the menu
+ * clients): every row carries its id explicitly, an id is never renumbered, and a retired id is
+ * never reused (native_bridge.h lists the retired ones). A new action takes the next unused id,
+ * wherever its row sits in this file.
  *
  * A consumer defines only the macro it needs and #includes this file; the other macro
- * expands to nothing (the #ifndef guards below supply an empty default). The names map to
- * GTAV_NATIVE_SHELL_ACTION_<ENUM_SUFFIX> in include/gtavmenu/native_bridge.h.
+ * expands to nothing (the #ifndef guards below supply an empty default).
  *
  * The mod-slot pickers (MOD_SPOILER..MOD_HORN) are a contiguous enum range addressed by
  * (action - MOD_SLOT_FIRST), so they are listed once as GTAV_MOD_SLOT_NAME rows and the
  * consumers index an array built from them rather than spelling out 17 switch cases. Keep
  * that block in the SAME order as kVehicleModSlots[] in features/lsc.inc.
  *
- * Not listed here: NONE (0) and the dead SET_TIME_NOON/NIGHT (18/19) placeholders -- they
- * fall through to "none" on purpose (see tests/test_feature_action_names.py).
+ * Not listed here: NONE (0), which falls through to "none" on purpose (see
+ * tests/runtime/test_feature_action_names.py).
  */
 
 #ifndef GTAV_ACTION_NAME
-#define GTAV_ACTION_NAME(suffix, name)
+#define GTAV_ACTION_NAME(suffix, id, name)
 #endif
 #ifndef GTAV_MOD_SLOT_NAME
-#define GTAV_MOD_SLOT_NAME(name)
+#define GTAV_MOD_SLOT_NAME(suffix, id, name)
 #endif
 
 /* Lifecycle */
-GTAV_ACTION_NAME(HIDE, "hide")
-GTAV_ACTION_NAME(STOP, "stop")
+GTAV_ACTION_NAME(HIDE, 1, "hide")
+GTAV_ACTION_NAME(STOP, 2, "stop")
 
 /* Self */
-GTAV_ACTION_NAME(TOGGLE_TELEMETRY, "toggle_telemetry")
-GTAV_ACTION_NAME(TOGGLE_GOD_MODE, "toggle_god_mode")
-GTAV_ACTION_NAME(HEAL_ARMOR, "heal_armor")
-GTAV_ACTION_NAME(CLEAR_WANTED, "clear_wanted")
-GTAV_ACTION_NAME(TOGGLE_SUPER_RUN, "toggle_super_run")
-GTAV_ACTION_NAME(TOGGLE_FAST_SWIM, "toggle_fast_swim")
-GTAV_ACTION_NAME(TOGGLE_INFINITE_AMMO, "toggle_infinite_ammo")
-GTAV_ACTION_NAME(TOGGLE_SUPER_JUMP, "toggle_super_jump")
-GTAV_ACTION_NAME(TOGGLE_INVISIBLE, "toggle_invisible")
-GTAV_ACTION_NAME(TOGGLE_NEVER_WANTED, "toggle_never_wanted")
-GTAV_ACTION_NAME(TOGGLE_SUPER_PROOFS, "toggle_super_proofs")
-GTAV_ACTION_NAME(TOGGLE_NO_CRIT, "toggle_no_crit")
-GTAV_ACTION_NAME(TOGGLE_INF_STAMINA, "toggle_inf_stamina")
-GTAV_ACTION_NAME(TOGGLE_INF_SPECIAL, "toggle_inf_special")
-GTAV_ACTION_NAME(TOGGLE_AUTO_HEAL, "toggle_auto_heal")
-GTAV_ACTION_NAME(TOGGLE_WANTED_LOCK, "toggle_wanted_lock")
-GTAV_ACTION_NAME(CLEAN_SELF, "clean_self")
-GTAV_ACTION_NAME(KILL_SELF, "kill_self")
-GTAV_ACTION_NAME(FORCE_RAGDOLL, "force_ragdoll")
-GTAV_ACTION_NAME(GIVE_MONEY, "give_money")
-GTAV_ACTION_NAME(CYCLE_CASH, "cycle_cash")
-GTAV_ACTION_NAME(MAX_ALL_STATS, "max_all_stats")
-GTAV_ACTION_NAME(TOGGLE_INFINITE_PARACHUTES, "toggle_infinite_parachutes")
-GTAV_ACTION_NAME(TOGGLE_IGNORED_BY_ALL, "toggle_ignored_by_all")
+GTAV_ACTION_NAME(TOGGLE_TELEMETRY, 3, "toggle_telemetry")
+GTAV_ACTION_NAME(TOGGLE_GOD_MODE, 4, "toggle_god_mode")
+GTAV_ACTION_NAME(HEAL_ARMOR, 5, "heal_armor")
+GTAV_ACTION_NAME(CLEAR_WANTED, 6, "clear_wanted")
+GTAV_ACTION_NAME(TOGGLE_SUPER_RUN, 7, "toggle_super_run")
+GTAV_ACTION_NAME(TOGGLE_FAST_SWIM, 8, "toggle_fast_swim")
+GTAV_ACTION_NAME(TOGGLE_INFINITE_AMMO, 9, "toggle_infinite_ammo")
+GTAV_ACTION_NAME(TOGGLE_SUPER_JUMP, 15, "toggle_super_jump")
+GTAV_ACTION_NAME(TOGGLE_INVISIBLE, 16, "toggle_invisible")
+GTAV_ACTION_NAME(TOGGLE_NEVER_WANTED, 22, "toggle_never_wanted")
+GTAV_ACTION_NAME(TOGGLE_SUPER_PROOFS, 30, "toggle_super_proofs")
+GTAV_ACTION_NAME(TOGGLE_NO_CRIT, 31, "toggle_no_crit")
+GTAV_ACTION_NAME(TOGGLE_INF_STAMINA, 32, "toggle_inf_stamina")
+GTAV_ACTION_NAME(TOGGLE_INF_SPECIAL, 33, "toggle_inf_special")
+// Worker-safe: reuses natives the menu already calls.
+GTAV_ACTION_NAME(TOGGLE_AUTO_HEAL, 51, "toggle_auto_heal")
+GTAV_ACTION_NAME(TOGGLE_WANTED_LOCK, 52, "toggle_wanted_lock")
+// Self cosmetic: clear blood + wetness on the player ped (worker-safe).
+GTAV_ACTION_NAME(CLEAN_SELF, 68, "clean_self")
+// KILL_SELF is a worker-safe health write; FORCE_RAGDOLL mutates the ped task tree so it runs
+// game-thread (like the explosions).
+GTAV_ACTION_NAME(KILL_SELF, 112, "kill_self")  // set player health to 0 (worker-safe)
+GTAV_ACTION_NAME(FORCE_RAGDOLL, 113, "force_ragdoll")  // ragdoll the player ped (game-thread)
+// Self: give single-player cash. Writes SP0/SP1/SP2_TOTAL_CASH via STAT_SET_INT, so the
+// increment lands on whichever protagonist is active (worker-safe stat write). The
+// dollar amount to add rides in the row's `param`.
+GTAV_ACTION_NAME(GIVE_MONEY, 117, "give_money")
+// Self: set the active character's cash to an exact amount (worker-safe STAT_SET_INT
+// cycler, same store as GIVE_MONEY but absolute set instead of add).
+GTAV_ACTION_NAME(CYCLE_CASH, 149, "cycle_cash")
+// Self: max every SP skill stat + special-ability capacity (worker-safe STAT_SET_INT batch).
+GTAV_ACTION_NAME(MAX_ALL_STATS, 150, "max_all_stats")
+// Self: keep a parachute granted (re-grant GADGET_PARACHUTE on the game-thread tick).
+GTAV_ACTION_NAME(TOGGLE_INFINITE_PARACHUTES, 151, "toggle_infinite_parachutes")
+// Self: police + ambient peds + gangs all ignore the player (held toggle, re-asserted
+// on the game-thread tick).
+GTAV_ACTION_NAME(TOGGLE_IGNORED_BY_ALL, 170, "toggle_ignored_by_all")
 
 /* Weapons */
-GTAV_ACTION_NAME(GIVE_WEAPONS, "give_weapons")
-GTAV_ACTION_NAME(REMOVE_WEAPONS, "remove_weapons")
-GTAV_ACTION_NAME(GIVE_WEAPON, "give_weapon")
-GTAV_ACTION_NAME(GIVE_MAX_AMMO, "give_max_ammo")
-GTAV_ACTION_NAME(CYCLE_WEAPON_DAMAGE, "cycle_weapon_damage")
-GTAV_ACTION_NAME(TOGGLE_EXPLOSIVE_AMMO, "toggle_explosive_ammo")
-GTAV_ACTION_NAME(TOGGLE_FIRE_AMMO, "toggle_fire_ammo")
-GTAV_ACTION_NAME(SPAWN_EXPLOSION_PLAYER, "spawn_explosion_player")
-GTAV_ACTION_NAME(SPAWN_EXPLOSION_WAYPOINT, "spawn_explosion_waypoint")
+GTAV_ACTION_NAME(GIVE_WEAPONS, 13, "give_weapons")
+GTAV_ACTION_NAME(REMOVE_WEAPONS, 14, "remove_weapons")
+// Weapon loadout picker: give + equip ONE weapon (param = joaat hash). Game-thread
+// gated like GIVE_WEAPONS; rides the command lane carrying the hash in param.
+GTAV_ACTION_NAME(GIVE_WEAPON, 67, "give_weapon")
+// Weapons: top up ammo to max for the weapons the player already carries (game-thread,
+// ped weapon-inventory natives like GIVE_WEAPON).
+GTAV_ACTION_NAME(GIVE_MAX_AMMO, 171, "give_max_ammo")
+// Weapon damage: a worker-safe player-state cycler.
+// outgoing weapon-damage multiplier
+GTAV_ACTION_NAME(CYCLE_WEAPON_DAMAGE, 111, "cycle_weapon_damage")
+// Weapon effects: continuous toggles whose entity-creating natives run only from the
+// per-frame game-thread tick (frame hook). Toggling refuses until the hook is live.
+// explode at each weapon impact
+GTAV_ACTION_NAME(TOGGLE_EXPLOSIVE_AMMO, 107, "toggle_explosive_ammo")
+GTAV_ACTION_NAME(TOGGLE_FIRE_AMMO, 108, "toggle_fire_ammo")  // start a fire at each weapon impact
+// The explosion actions CREATE entities, so (like SPAWN_VEHICLE) they are marshalled onto the
+// game thread via the frame-hook job queue and stay locked until the hook is live.
+// explosion at the player (game-thread)
+GTAV_ACTION_NAME(SPAWN_EXPLOSION_PLAYER, 109, "spawn_explosion_player")
+// explosion at the waypoint (game-thread)
+GTAV_ACTION_NAME(SPAWN_EXPLOSION_WAYPOINT, 110, "spawn_explosion_waypoint")
 
 /* Movement */
-GTAV_ACTION_NAME(TOGGLE_FAST_MOVE, "toggle_fast_move")
-GTAV_ACTION_NAME(TOGGLE_NO_RAGDOLL, "toggle_no_ragdoll")
-GTAV_ACTION_NAME(TOGGLE_NOCLIP, "toggle_noclip")
-GTAV_ACTION_NAME(CYCLE_MOVE_RATE, "cycle_move_rate")
-GTAV_ACTION_NAME(PRESET_PARKOUR, "preset_parkour")
+GTAV_ACTION_NAME(TOGGLE_FAST_MOVE, 26, "toggle_fast_move")
+GTAV_ACTION_NAME(TOGGLE_NO_RAGDOLL, 27, "toggle_no_ragdoll")
+// A continuous worker-tick effect (a toggle), same class as RAINBOW_NEON.
+GTAV_ACTION_NAME(TOGGLE_NOCLIP, 115, "toggle_noclip")  // free-move the frozen player entity
+// Worker-safe: reuses natives the menu already calls.
+GTAV_ACTION_NAME(CYCLE_MOVE_RATE, 64, "cycle_move_rate")  // tune Fast Movement strength
+GTAV_ACTION_NAME(PRESET_PARKOUR, 65, "preset_parkour")  // super jump + no-ragdoll + fast move
 
 /* Vehicle */
-GTAV_ACTION_NAME(SPAWN_VEHICLE, "spawn_vehicle")
-GTAV_ACTION_NAME(FIX_VEHICLE, "fix_vehicle")
-GTAV_ACTION_NAME(CLEAN_VEHICLE, "clean_vehicle")
-GTAV_ACTION_NAME(REPAIR_CLEAN_VEHICLE, "repair_clean_vehicle")
-GTAV_ACTION_NAME(PLACE_ON_WHEELS, "place_on_wheels")
-GTAV_ACTION_NAME(LAUNCH_BOOST, "launch_boost")
-GTAV_ACTION_NAME(TOGGLE_VEHICLE_GOD, "toggle_vehicle_god")
-GTAV_ACTION_NAME(TOGGLE_NITRO, "toggle_nitro")
-GTAV_ACTION_NAME(TOGGLE_ENGINE_ON, "toggle_engine_on")
-GTAV_ACTION_NAME(TOGGLE_SEATBELT, "toggle_seatbelt")
-GTAV_ACTION_NAME(TOGGLE_KEEP_CLEAN, "toggle_keep_clean")
-GTAV_ACTION_NAME(TOGGLE_KEEP_REPAIRED, "toggle_keep_repaired")
-GTAV_ACTION_NAME(TOGGLE_STICK_TO_GROUND, "toggle_stick_to_ground")
-GTAV_ACTION_NAME(TOGGLE_DRIFT_MODE, "toggle_drift_mode")
-GTAV_ACTION_NAME(TOGGLE_SUPER_BRAKE, "toggle_super_brake")
-GTAV_ACTION_NAME(CYCLE_NITRO_POWER, "cycle_nitro_power")
-GTAV_ACTION_NAME(CYCLE_VEHICLE_CLASS, "cycle_vehicle_class")
-GTAV_ACTION_NAME(TOGGLE_SPAWN_MAXED, "toggle_spawn_maxed")
-GTAV_ACTION_NAME(TOGGLE_SPAWN_INVINCIBLE, "toggle_spawn_invincible")
-GTAV_ACTION_NAME(DELETE_VEHICLE, "delete_vehicle")
-GTAV_ACTION_NAME(CYCLE_CRUISE_SPEED, "cycle_cruise_speed")
-GTAV_ACTION_NAME(TOGGLE_CRUISE_CONTROL, "toggle_cruise_control")
+GTAV_ACTION_NAME(SPAWN_VEHICLE, 10, "spawn_vehicle")
+GTAV_ACTION_NAME(FIX_VEHICLE, 11, "fix_vehicle")
+GTAV_ACTION_NAME(CLEAN_VEHICLE, 12, "clean_vehicle")
+GTAV_ACTION_NAME(REPAIR_CLEAN_VEHICLE, 45, "repair_clean_vehicle")
+GTAV_ACTION_NAME(PLACE_ON_WHEELS, 37, "place_on_wheels")
+GTAV_ACTION_NAME(LAUNCH_BOOST, 46, "launch_boost")
+GTAV_ACTION_NAME(TOGGLE_VEHICLE_GOD, 23, "toggle_vehicle_god")
+GTAV_ACTION_NAME(TOGGLE_NITRO, 24, "toggle_nitro")
+GTAV_ACTION_NAME(TOGGLE_ENGINE_ON, 25, "toggle_engine_on")
+GTAV_ACTION_NAME(TOGGLE_SEATBELT, 28, "toggle_seatbelt")
+GTAV_ACTION_NAME(TOGGLE_KEEP_CLEAN, 29, "toggle_keep_clean")
+// Worker-safe: reuses natives the menu already calls.
+GTAV_ACTION_NAME(TOGGLE_KEEP_REPAIRED, 53, "toggle_keep_repaired")
+// anti-flip: keep vehicle grounded
+GTAV_ACTION_NAME(TOGGLE_STICK_TO_GROUND, 66, "toggle_stick_to_ground")
+// Drift mode: reduce the current vehicle's grip while driving (worker-safe per-tick).
+GTAV_ACTION_NAME(TOGGLE_DRIFT_MODE, 69, "toggle_drift_mode")
+// Vehicle: hold-the-brake hard stop. Worker-tick toggle that bleeds forward speed toward
+// zero while the brake control is held (SET_VEHICLE_FORWARD_SPEED, already worker-safe).
+GTAV_ACTION_NAME(TOGGLE_SUPER_BRAKE, 118, "toggle_super_brake")
+GTAV_ACTION_NAME(CYCLE_NITRO_POWER, 44, "cycle_nitro_power")
+GTAV_ACTION_NAME(CYCLE_VEHICLE_CLASS, 40, "cycle_vehicle_class")
+// Vehicles: spawner defaults -- new vehicles arrive fully performance-modded / indestructible.
+// Display toggles (no native at toggle time); applied at vehicle create-time on the spawn job.
+GTAV_ACTION_NAME(TOGGLE_SPAWN_MAXED, 152, "toggle_spawn_maxed")
+GTAV_ACTION_NAME(TOGGLE_SPAWN_INVINCIBLE, 153, "toggle_spawn_invincible")
+// Vehicles: delete the player's current vehicle (DELETE_ENTITY, game-thread queued like spawn).
+GTAV_ACTION_NAME(DELETE_VEHICLE, 154, "delete_vehicle")
+// Vehicle cruise: list-cycled target speed plus a held toggle reasserted on the
+// game-thread vehicle tick with SET_VEHICLE_FORWARD_SPEED.
+GTAV_ACTION_NAME(CYCLE_CRUISE_SPEED, 168, "cycle_cruise_speed")
+GTAV_ACTION_NAME(TOGGLE_CRUISE_CONTROL, 169, "toggle_cruise_control")
 /* Vehicle controls (doors / windows / headlights / locks / convertible roof) */
-GTAV_ACTION_NAME(CYCLE_VEHICLE_DOOR, "cycle_vehicle_door")
-GTAV_ACTION_NAME(OPEN_VEHICLE_DOOR, "open_vehicle_door")
-GTAV_ACTION_NAME(CLOSE_VEHICLE_DOOR, "close_vehicle_door")
-GTAV_ACTION_NAME(ROLL_DOWN_WINDOWS, "roll_down_windows")
-GTAV_ACTION_NAME(ROLL_UP_WINDOWS, "roll_up_windows")
-GTAV_ACTION_NAME(CYCLE_VEHICLE_HEADLIGHTS, "cycle_vehicle_headlights")
-GTAV_ACTION_NAME(CYCLE_VEHICLE_LOCK, "cycle_vehicle_lock")
-GTAV_ACTION_NAME(RAISE_VEHICLE_ROOF, "raise_vehicle_roof")
-GTAV_ACTION_NAME(LOWER_VEHICLE_ROOF, "lower_vehicle_roof")
+// Vehicles > Controls. One-shot, modify-existing field stores on the player's current
+// vehicle (worker-safe class, like the LSC setters / SET_VEHICLE_ENGINE_ON). CYCLE_VEHICLE_DOOR
+// is a pure selection cycler (picks which door OPEN/CLOSE acts on); HEADLIGHTS/LOCK are
+// stage/apply cyclers; the rest are actions. None are game-thread gated.
+GTAV_ACTION_NAME(CYCLE_VEHICLE_DOOR, 192, "cycle_vehicle_door")
+GTAV_ACTION_NAME(OPEN_VEHICLE_DOOR, 193, "open_vehicle_door")
+GTAV_ACTION_NAME(CLOSE_VEHICLE_DOOR, 194, "close_vehicle_door")
+GTAV_ACTION_NAME(ROLL_DOWN_WINDOWS, 195, "roll_down_windows")
+GTAV_ACTION_NAME(ROLL_UP_WINDOWS, 196, "roll_up_windows")
+GTAV_ACTION_NAME(CYCLE_VEHICLE_HEADLIGHTS, 197, "cycle_vehicle_headlights")
+GTAV_ACTION_NAME(CYCLE_VEHICLE_LOCK, 198, "cycle_vehicle_lock")
+GTAV_ACTION_NAME(RAISE_VEHICLE_ROOF, 199, "raise_vehicle_roof")
+GTAV_ACTION_NAME(LOWER_VEHICLE_ROOF, 200, "lower_vehicle_roof")
 /* Wardrobe / outfit editor */
-GTAV_ACTION_NAME(CYCLE_WARDROBE_SLOT, "cycle_wardrobe_slot")
-GTAV_ACTION_NAME(CYCLE_WARDROBE_STYLE, "cycle_wardrobe_style")
-GTAV_ACTION_NAME(CYCLE_WARDROBE_TEXTURE, "cycle_wardrobe_texture")
-GTAV_ACTION_NAME(WARDROBE_RESET, "wardrobe_reset")
-GTAV_ACTION_NAME(WARDROBE_CLEAR_PROP, "wardrobe_clear_prop")
-GTAV_ACTION_NAME(SAVE_OUTFIT, "save_outfit")
-GTAV_ACTION_NAME(APPLY_OUTFIT, "apply_outfit")
+// Self > Wardrobe (outfit editor). Modify-existing-ped component/prop variation -- worker-safe
+// class like the LSC setters (NOT the allocation-class SET_PLAYER_MODEL). SLOT picks the
+// component/prop; STYLE/TEXTURE step+apply its drawable/texture live; RESET restores the model
+// default; CLEAR_PROP removes a prop slot; SAVE/APPLY persist+restore one outfit (profile v8).
+GTAV_ACTION_NAME(CYCLE_WARDROBE_SLOT, 201, "cycle_wardrobe_slot")
+GTAV_ACTION_NAME(CYCLE_WARDROBE_STYLE, 202, "cycle_wardrobe_style")
+GTAV_ACTION_NAME(CYCLE_WARDROBE_TEXTURE, 203, "cycle_wardrobe_texture")
+GTAV_ACTION_NAME(WARDROBE_RESET, 204, "wardrobe_reset")
+GTAV_ACTION_NAME(WARDROBE_CLEAR_PROP, 205, "wardrobe_clear_prop")
+GTAV_ACTION_NAME(SAVE_OUTFIT, 206, "save_outfit")
+GTAV_ACTION_NAME(APPLY_OUTFIT, 207, "apply_outfit")
 /* Saved vehicle (garage) */
-GTAV_ACTION_NAME(SAVE_VEHICLE, "save_vehicle")
-GTAV_ACTION_NAME(SPAWN_SAVED_VEHICLE, "spawn_saved_vehicle")
+// Vehicles > Saved vehicle (garage). SAVE_VEHICLE captures the current vehicle's model hash +
+// indexed mod loadout worker-direct (getters) and persists it (profile v9). SPAWN_SAVED_VEHICLE
+// respawns it built -- it allocates (CREATE_VEHICLE), so it is game-thread gated like the spawn
+// rows and re-applies the saved mods in the post-create hook.
+GTAV_ACTION_NAME(SAVE_VEHICLE, 208, "save_vehicle")
+GTAV_ACTION_NAME(SPAWN_SAVED_VEHICLE, 209, "spawn_saved_vehicle")
 /* Emotes / animation player */
-GTAV_ACTION_NAME(PLAY_EMOTE, "play_emote")
-GTAV_ACTION_NAME(STOP_EMOTE, "stop_emote")
-GTAV_ACTION_NAME(TOGGLE_EMOTE_LOOP, "toggle_emote_loop")
+// Self > Emotes. PLAY_EMOTE records the catalog index worker-direct (refuses until the frame
+// hook is live); the game-thread emote tick streams the dict and plays the clip. STOP_EMOTE
+// flags the tick to CLEAR_PED_TASKS. The picker row's .param is the gtav_anim_catalog index.
+GTAV_ACTION_NAME(PLAY_EMOTE, 210, "play_emote")
+GTAV_ACTION_NAME(STOP_EMOTE, 211, "stop_emote")
+// Emotes: loop the selected emote until Stop, vs play it once (default off = play once).
+GTAV_ACTION_NAME(TOGGLE_EMOTE_LOOP, 239, "toggle_emote_loop")
 /* Weapon tint */
-GTAV_ACTION_NAME(CYCLE_WEAPON_TINT, "cycle_weapon_tint")
+// Weapons > Weapon Tint. Stage/apply cycler: Left/Right pick a tint, Cross recolours the
+// equipped weapon (GET_CURRENT_PED_WEAPON -> SET_PED_WEAPON_TINT_INDEX). Worker-direct
+// modify-existing weapon-field setter (NOT the give/remove weapon-manager lane).
+GTAV_ACTION_NAME(CYCLE_WEAPON_TINT, 212, "cycle_weapon_tint")
 /* Spooner-lite scene save/load */
-GTAV_ACTION_NAME(SAVE_MAP, "save_map")
-GTAV_ACTION_NAME(LOAD_MAP, "load_map")
-GTAV_ACTION_NAME(LOAD_MAP_STEP, "load_map_step")
-GTAV_ACTION_NAME(CANCEL_MAP_LOAD, "cancel_map_load")
-GTAV_ACTION_NAME(SHOW_PACK_CARD, "show_pack_card")
-GTAV_ACTION_NAME(RELEASE_PACK_CARD, "release_pack_card")
-GTAV_ACTION_NAME(REGISTER_PACK, "register_pack")
-GTAV_ACTION_NAME(REQUEST_PACK_CARD, "request_pack_card")
-GTAV_ACTION_NAME(INSPECT_PACK, "inspect_pack")
-GTAV_ACTION_NAME(LOAD_PACK_ARCHIVE, "load_pack_archive")
-GTAV_ACTION_NAME(LOAD_PACK_DATA, "load_pack_data")
-GTAV_ACTION_NAME(PUMP_PACK_DATA, "pump_pack_data")
-GTAV_ACTION_NAME(LOAD_PACK_TYP, "load_pack_typ")
-GTAV_ACTION_NAME(LOAD_PACK_MAP, "load_pack_map")
-GTAV_ACTION_NAME(FINISH_PACK_MAP, "finish_pack_map")
-GTAV_ACTION_NAME(ADD_PACK_LABELS, "add_pack_labels")
-GTAV_ACTION_NAME(PACK_AUTOLOAD, "pack_autoload")
-GTAV_ACTION_NAME(TELEPORT_PACK_MAP, "teleport_pack_map")
-GTAV_ACTION_NAME(TOGGLE_PACK_ACTIVE, "toggle_pack_active")
-GTAV_ACTION_NAME(LOAD_PACK_BOUNDS, "load_pack_bounds")
+// Spawn > Spawned Entities > Save/Load Map (Spooner-lite). SAVE_MAP captures the live spawned
+// rosters (kind + model + transform) to /data/GTAVMenu/custom/maps/active.map.cfg,
+// worker-direct (getters + file).
+// LOAD_MAP reads the file and kicks off the streaming re-spawn; LOAD_MAP_STEP is the per-entity
+// game-thread job (REQUEST_MODEL -> CREATE_* at the saved transform -> track), self-requeuing
+// while the model streams and chaining to the next entity. LOAD_MAP_STEP has no menu row.
+GTAV_ACTION_NAME(SAVE_MAP, 213, "save_map")
+GTAV_ACTION_NAME(LOAD_MAP, 214, "load_map")
+GTAV_ACTION_NAME(LOAD_MAP_STEP, 215, "load_map_step")
+// Cancel an in-progress versioned/legacy map load. The worker clears the published load claim;
+// any already-created entities remain roster-owned and can be removed with Clear Spawned.
+GTAV_ACTION_NAME(CANCEL_MAP_LOAD, 250, "cancel_map_load")
+// CUSTOM_STREAM=1 host-debug texture card for the last requested pack card. SHOW (operator
+// param 0) checks the dict is loaded and resolves, then the worker draws the sprite and keeps
+// the resident dict touched (internal param 1). RELEASE (operator param 0) hides the card; once
+// every draw list that referenced it has drained, the worker queues the release (internal 1).
+GTAV_ACTION_NAME(SHOW_PACK_CARD, 266, "show_pack_card")
+GTAV_ACTION_NAME(RELEASE_PACK_CARD, 267, "release_pack_card")
+// CUSTOM_STREAM=1 runtime pack lane (resources/pack.cfg of the active pack): register the pack's
+// archive through the engine memory device the way the game's own changeset code does
+// (AddImageToList + LoadImage), then request one card's texture dictionary (param = card index).
+GTAV_ACTION_NAME(REGISTER_PACK, 270, "register_pack")
+GTAV_ACTION_NAME(REQUEST_PACK_CARD, 271, "request_pack_card")
+// Read-only streaming-info words of the registered archive and its members.
+GTAV_ACTION_NAME(INSPECT_PACK, 272, "inspect_pack")
+// Request only the registered archive's own streamable so its TOC is re-parsed (no member).
+GTAV_ACTION_NAME(LOAD_PACK_ARCHIVE, 273, "load_pack_archive")
+// Load one of the pack's data files (param = data row) through its data-file mounter, once.
+GTAV_ACTION_NAME(LOAD_PACK_DATA, 274, "load_pack_data")
+// Parse the queued data row through the parser pump once its read completed (retry until ready).
+GTAV_ACTION_NAME(PUMP_PACK_DATA, 275, "pump_pack_data")
+// Request one of the pack's archetype definitions (.ptyp, param = typ row) via DLC_ITYP_REQUEST.
+GTAV_ACTION_NAME(LOAD_PACK_TYP, 276, "load_pack_typ")
+// Request one of the pack's map-data members (.pmap, param = map row) keep-resident, then finish
+// its activation (initialised bit, box-streamer state, IPL enable) once it has loaded.
+GTAV_ACTION_NAME(LOAD_PACK_MAP, 277, "load_pack_map")
+GTAV_ACTION_NAME(FINISH_PACK_MAP, 278, "finish_pack_map")
+// Add the pack's text labels (e.g. vehicle gameNames) to the merged text map, once.
+GTAV_ACTION_NAME(ADD_PACK_LABELS, 279, "add_pack_labels")
+// Custom Packs page: load the active pack in one press (worker-side state machine over 270-279).
+GTAV_ACTION_NAME(PACK_AUTOLOAD, 280, "pack_autoload")
+// Custom Packs page: teleport to a pack map row's declared place (param = map row), or to a
+// descriptor `place` row (param = 0x100 + place row).
+GTAV_ACTION_NAME(TELEPORT_PACK_MAP, 281, "teleport_pack_map")
+// Custom Packs page: add/remove an installed pack (param = page order) in packs/active.
+GTAV_ACTION_NAME(TOGGLE_PACK_ACTIVE, 282, "toggle_pack_active")
+// Request one of the pack's static collision bounds (.pbn, param = bounds row) keep-resident;
+// repeated calls confirm the composite root, its box and its physics instances.
+GTAV_ACTION_NAME(LOAD_PACK_BOUNDS, 283, "load_pack_bounds")
 
 /* Los Santos Customs */
-GTAV_ACTION_NAME(LS_MAX_PERFORMANCE, "ls_max_performance")
-GTAV_ACTION_NAME(LS_STOCK_VEHICLE, "ls_stock_vehicle")
-GTAV_ACTION_NAME(LS_INSTALL_COSMETICS, "ls_install_cosmetics")
-GTAV_ACTION_NAME(LS_BULLETPROOF_TYRES, "ls_bulletproof_tyres")
-GTAV_ACTION_NAME(CYCLE_PAINT_PRIMARY, "cycle_paint_primary")
-GTAV_ACTION_NAME(CYCLE_PAINT_SECONDARY, "cycle_paint_secondary")
-GTAV_ACTION_NAME(CYCLE_WINDOW_TINT, "cycle_window_tint")
-GTAV_ACTION_NAME(CYCLE_NEON, "cycle_neon")
-GTAV_ACTION_NAME(CYCLE_TYRE_SMOKE, "cycle_tyre_smoke")
-GTAV_ACTION_NAME(TOGGLE_XENON, "toggle_xenon")
-GTAV_ACTION_NAME(CYCLE_WHEEL_TYPE, "cycle_wheel_type")
-GTAV_ACTION_NAME(CYCLE_LIVERY, "cycle_livery")
-GTAV_ACTION_NAME(CYCLE_PLATE_STYLE, "cycle_plate_style")
-GTAV_ACTION_NAME(CYCLE_PLATE_TEXT, "cycle_plate_text")
-GTAV_ACTION_NAME(CYCLE_PEARLESCENT, "cycle_pearlescent")
-GTAV_ACTION_NAME(CYCLE_WHEEL_COLOR, "cycle_wheel_color")
-GTAV_ACTION_NAME(CYCLE_CUSTOM_PRIMARY, "cycle_custom_primary")
-GTAV_ACTION_NAME(CYCLE_CUSTOM_SECONDARY, "cycle_custom_secondary")
-GTAV_ACTION_NAME(TOGGLE_RAINBOW_NEON, "toggle_rainbow_neon")
-GTAV_ACTION_NAME(TOGGLE_RAINBOW_PAINT, "toggle_rainbow_paint")
+// Los Santos Customs (worker-safe vehicle mod/respray on the current vehicle).
+// install top engine/brakes/etc + turbo
+GTAV_ACTION_NAME(LS_MAX_PERFORMANCE, 70, "ls_max_performance")
+GTAV_ACTION_NAME(LS_STOCK_VEHICLE, 71, "ls_stock_vehicle")  // strip all mods + default paint
+// Worker-safe; same class as the mod/respray rows.
+// install top visual mods + wheels
+GTAV_ACTION_NAME(LS_INSTALL_COSMETICS, 78, "ls_install_cosmetics")
+GTAV_ACTION_NAME(LS_BULLETPROOF_TYRES, 79, "ls_bulletproof_tyres")  // make tyres non-burstable
+// Worker-safe respray cyclers, like the mod rows.
+// respray primary colour (list cycler)
+GTAV_ACTION_NAME(CYCLE_PAINT_PRIMARY, 72, "cycle_paint_primary")
+// respray secondary colour (list cycler)
+GTAV_ACTION_NAME(CYCLE_PAINT_SECONDARY, 73, "cycle_paint_secondary")
+// Worker-safe; same class as the mod/respray rows.
+GTAV_ACTION_NAME(CYCLE_WINDOW_TINT, 75, "cycle_window_tint")  // window tint (list cycler)
+GTAV_ACTION_NAME(CYCLE_NEON, 76, "cycle_neon")  // neon underglow colour (list cycler)
+GTAV_ACTION_NAME(CYCLE_TYRE_SMOKE, 77, "cycle_tyre_smoke")  // coloured tyre smoke (list cycler)
+// Xenon headlights toggle (TOGGLE_VEHICLE_MOD slot 22; reuses already-bound natives).
+GTAV_ACTION_NAME(TOGGLE_XENON, 97, "toggle_xenon")
+// LS Customs list cyclers and one toggle: wheel category, liveries, number-plate style/text,
+// extra (pearlescent + wheel) and custom-RGB colours, plus a per-tick rainbow-neon toggle. All
+// apply on the worker thread like the paint/tint cyclers.
+GTAV_ACTION_NAME(CYCLE_WHEEL_TYPE, 98, "cycle_wheel_type")  // wheel category (Sport/Muscle/...)
+GTAV_ACTION_NAME(CYCLE_LIVERY, 99, "cycle_livery")  // livery index, bounded live by count
+GTAV_ACTION_NAME(CYCLE_PLATE_STYLE, 100, "cycle_plate_style")  // number-plate style id (0..5)
+GTAV_ACTION_NAME(CYCLE_PLATE_TEXT, 101, "cycle_plate_text")  // curated plate-text presets
+GTAV_ACTION_NAME(CYCLE_PEARLESCENT, 102, "cycle_pearlescent")  // extra-colour pearlescent highlight
+GTAV_ACTION_NAME(CYCLE_WHEEL_COLOR, 103, "cycle_wheel_color")  // extra-colour wheel tint
+GTAV_ACTION_NAME(CYCLE_CUSTOM_PRIMARY, 104, "cycle_custom_primary")  // true-RGB primary colour
+// true-RGB secondary colour
+GTAV_ACTION_NAME(CYCLE_CUSTOM_SECONDARY, 105, "cycle_custom_secondary")
+GTAV_ACTION_NAME(TOGGLE_RAINBOW_NEON, 106, "toggle_rainbow_neon")  // per-tick neon hue cycle
+// A continuous worker-tick effect (a toggle), same class as RAINBOW_NEON.
+// per-tick body-paint hue cycle
+GTAV_ACTION_NAME(TOGGLE_RAINBOW_PAINT, 114, "toggle_rainbow_paint")
 
-/* Mod-slot pickers: contiguous range, indexed by (action - MOD_SLOT_FIRST).
- * Keep in the same order as kVehicleModSlots[] in features/lsc.inc. */
-GTAV_MOD_SLOT_NAME("mod_spoiler")
-GTAV_MOD_SLOT_NAME("mod_front_bumper")
-GTAV_MOD_SLOT_NAME("mod_rear_bumper")
-GTAV_MOD_SLOT_NAME("mod_side_skirt")
-GTAV_MOD_SLOT_NAME("mod_exhaust")
-GTAV_MOD_SLOT_NAME("mod_frame")
-GTAV_MOD_SLOT_NAME("mod_grille")
-GTAV_MOD_SLOT_NAME("mod_hood")
-GTAV_MOD_SLOT_NAME("mod_fenders")
-GTAV_MOD_SLOT_NAME("mod_roof")
-GTAV_MOD_SLOT_NAME("mod_engine")
-GTAV_MOD_SLOT_NAME("mod_brakes")
-GTAV_MOD_SLOT_NAME("mod_transmission")
-GTAV_MOD_SLOT_NAME("mod_suspension")
-GTAV_MOD_SLOT_NAME("mod_armor")
-GTAV_MOD_SLOT_NAME("mod_wheels")
-GTAV_MOD_SLOT_NAME("mod_horn")
+/* Mod-slot pickers (worker-safe list cyclers): each row picks a tier for one mod category,
+ * bounded live by GET_NUM_VEHICLE_MODS. A contiguous id range, indexed by
+ * (action - MOD_SLOT_FIRST): keep the ids consecutive and the rows in the same order as
+ * kVehicleModSlots[] in features/lsc.inc. */
+GTAV_MOD_SLOT_NAME(MOD_SPOILER, 80, "mod_spoiler")
+GTAV_MOD_SLOT_NAME(MOD_FRONT_BUMPER, 81, "mod_front_bumper")
+GTAV_MOD_SLOT_NAME(MOD_REAR_BUMPER, 82, "mod_rear_bumper")
+GTAV_MOD_SLOT_NAME(MOD_SIDE_SKIRT, 83, "mod_side_skirt")
+GTAV_MOD_SLOT_NAME(MOD_EXHAUST, 84, "mod_exhaust")
+GTAV_MOD_SLOT_NAME(MOD_FRAME, 85, "mod_frame")
+GTAV_MOD_SLOT_NAME(MOD_GRILLE, 86, "mod_grille")
+GTAV_MOD_SLOT_NAME(MOD_HOOD, 87, "mod_hood")
+GTAV_MOD_SLOT_NAME(MOD_FENDERS, 88, "mod_fenders")
+GTAV_MOD_SLOT_NAME(MOD_ROOF, 89, "mod_roof")
+GTAV_MOD_SLOT_NAME(MOD_ENGINE, 90, "mod_engine")
+GTAV_MOD_SLOT_NAME(MOD_BRAKES, 91, "mod_brakes")
+GTAV_MOD_SLOT_NAME(MOD_TRANSMISSION, 92, "mod_transmission")
+GTAV_MOD_SLOT_NAME(MOD_SUSPENSION, 93, "mod_suspension")
+GTAV_MOD_SLOT_NAME(MOD_ARMOR, 94, "mod_armor")
+GTAV_MOD_SLOT_NAME(MOD_WHEELS, 95, "mod_wheels")
+GTAV_MOD_SLOT_NAME(MOD_HORN, 96, "mod_horn")
 
 /* World */
-GTAV_ACTION_NAME(CYCLE_WEATHER, "cycle_weather")
-GTAV_ACTION_NAME(CYCLE_TIME, "cycle_time")
-GTAV_ACTION_NAME(CYCLE_WANTED, "cycle_wanted")
-GTAV_ACTION_NAME(TOGGLE_FREEZE_TIME, "toggle_freeze_time")
-GTAV_ACTION_NAME(TOGGLE_LOW_GRAVITY, "toggle_low_gravity")
-GTAV_ACTION_NAME(TOGGLE_SLOW_MOTION, "toggle_slow_motion")
-GTAV_ACTION_NAME(CYCLE_CLOCK_HOUR, "cycle_clock_hour")
-GTAV_ACTION_NAME(CYCLE_TIME_SCALE, "cycle_time_scale")
-GTAV_ACTION_NAME(CYCLE_GRAVITY, "cycle_gravity")
-GTAV_ACTION_NAME(TOGGLE_THIN_POPULATION, "toggle_thin_population")
+GTAV_ACTION_NAME(CYCLE_WEATHER, 17, "cycle_weather")
+GTAV_ACTION_NAME(CYCLE_TIME, 21, "cycle_time")
+GTAV_ACTION_NAME(CYCLE_WANTED, 38, "cycle_wanted")
+GTAV_ACTION_NAME(TOGGLE_FREEZE_TIME, 43, "toggle_freeze_time")
+GTAV_ACTION_NAME(TOGGLE_LOW_GRAVITY, 34, "toggle_low_gravity")
+GTAV_ACTION_NAME(TOGGLE_SLOW_MOTION, 35, "toggle_slow_motion")
+// Worker-safe: reuses natives the menu already calls.
+GTAV_ACTION_NAME(CYCLE_CLOCK_HOUR, 54, "cycle_clock_hour")
+GTAV_ACTION_NAME(CYCLE_TIME_SCALE, 55, "cycle_time_scale")
+GTAV_ACTION_NAME(CYCLE_GRAVITY, 56, "cycle_gravity")
+// World: thin ped + vehicle population (SET_*_POPULATION_BUDGET 0, re-asserted on the
+// game-thread tick because the engine re-raises the budget).
+GTAV_ACTION_NAME(TOGGLE_THIN_POPULATION, 155, "toggle_thin_population")
 
 /* Teleport */
-GTAV_ACTION_NAME(TELEPORT_WAYPOINT, "teleport_waypoint")
-GTAV_ACTION_NAME(TELEPORT_OBJECTIVE, "teleport_objective")
-GTAV_ACTION_NAME(SAVE_LOCATION, "save_location")
-GTAV_ACTION_NAME(RETURN_SAVED_LOCATION, "return_saved_location")
-GTAV_ACTION_NAME(TELEPORT_PRESET, "teleport_preset")
+GTAV_ACTION_NAME(TELEPORT_WAYPOINT, 20, "teleport_waypoint")
+// Self > Teleport > To Objective. Teleports to the current mission/objective marker
+// (a script blip) the same streaming-aware, worker-safe way as TELEPORT_WAYPOINT --
+// freeze, move, stream-in, settle. Not game-thread gated.
+GTAV_ACTION_NAME(TELEPORT_OBJECTIVE, 191, "teleport_objective")
+GTAV_ACTION_NAME(SAVE_LOCATION, 41, "save_location")
+GTAV_ACTION_NAME(RETURN_SAVED_LOCATION, 42, "return_saved_location")
+GTAV_ACTION_NAME(TELEPORT_PRESET, 39, "teleport_preset")
 
 /* Presets */
-GTAV_ACTION_NAME(PRESET_STEALTH, "preset_stealth")
-GTAV_ACTION_NAME(PRESET_STUNT, "preset_stunt")
-GTAV_ACTION_NAME(PRESET_SURVIVAL, "preset_survival")
-GTAV_ACTION_NAME(PRESET_DRIVER, "preset_driver")
-GTAV_ACTION_NAME(DISABLE_ALL, "disable_all")
+GTAV_ACTION_NAME(PRESET_STEALTH, 47, "preset_stealth")
+GTAV_ACTION_NAME(PRESET_STUNT, 48, "preset_stunt")
+GTAV_ACTION_NAME(PRESET_SURVIVAL, 49, "preset_survival")
+GTAV_ACTION_NAME(PRESET_DRIVER, 50, "preset_driver")
+GTAV_ACTION_NAME(DISABLE_ALL, 36, "disable_all")
 
 /* Screen effects */
-GTAV_ACTION_NAME(TOGGLE_NIGHT_VISION, "toggle_night_vision")
-GTAV_ACTION_NAME(TOGGLE_SEETHROUGH, "toggle_seethrough")
-GTAV_ACTION_NAME(CYCLE_TIMECYCLE, "cycle_timecycle")
-GTAV_ACTION_NAME(CYCLE_ANIMPOSTFX, "cycle_animpostfx")
+// Effects: night vision / thermal are toggles re-asserted from the game-thread tick.
+GTAV_ACTION_NAME(TOGGLE_NIGHT_VISION, 127, "toggle_night_vision")
+GTAV_ACTION_NAME(TOGGLE_SEETHROUGH, 128, "toggle_seethrough")
+// Effects cyclers: stage the index worker-side (Left/Right), apply on the game thread
+// (Cross) since the timecycle/animpostfx natives touch render-script state.
+GTAV_ACTION_NAME(CYCLE_TIMECYCLE, 129, "cycle_timecycle")
+GTAV_ACTION_NAME(CYCLE_ANIMPOSTFX, 130, "cycle_animpostfx")
 
 /* Ped control */
-GTAV_ACTION_NAME(PEDS_ATTACK_PLAYER, "peds_attack_player")
-GTAV_ACTION_NAME(PEDS_FLEE_PLAYER, "peds_flee_player")
-GTAV_ACTION_NAME(PEDS_STOP, "peds_stop")
-GTAV_ACTION_NAME(RAGDOLL_NEARBY, "ragdoll_nearby")
+// Ped control: enumerate nearby peds and retask them (game-thread one-shot actions).
+GTAV_ACTION_NAME(PEDS_ATTACK_PLAYER, 131, "peds_attack_player")
+GTAV_ACTION_NAME(PEDS_FLEE_PLAYER, 132, "peds_flee_player")
+GTAV_ACTION_NAME(PEDS_STOP, 133, "peds_stop")
+// A game-thread one-shot, like the other ped-control actions.
+GTAV_ACTION_NAME(RAGDOLL_NEARBY, 143, "ragdoll_nearby")  // ragdoll nearby peds (game-thread)
 
 /* Spawned content lifecycle */
-GTAV_ACTION_NAME(CLEAR_SPAWNED_VEHICLES, "clear_spawned_vehicles")
-GTAV_ACTION_NAME(CLEAR_SPAWNED_PEDS, "clear_spawned_peds")
-GTAV_ACTION_NAME(CLEAR_SPAWNED_OBJECTS, "clear_spawned_objects")
-GTAV_ACTION_NAME(CLEAR_SPAWNED_ALL, "clear_spawned_all")
+// Spawned content lifecycle: delete only entities the menu created and tracked.
+// DELETE_ENTITY / DELETE_PED tear down entities, so these are game-thread queued.
+GTAV_ACTION_NAME(CLEAR_SPAWNED_VEHICLES, 157, "clear_spawned_vehicles")
+GTAV_ACTION_NAME(CLEAR_SPAWNED_PEDS, 158, "clear_spawned_peds")
+GTAV_ACTION_NAME(CLEAR_SPAWNED_OBJECTS, 159, "clear_spawned_objects")
+GTAV_ACTION_NAME(CLEAR_SPAWNED_ALL, 160, "clear_spawned_all")
 
 /* Companions / bodyguards */
-GTAV_ACTION_NAME(SPAWN_BODYGUARD, "spawn_bodyguard")
-GTAV_ACTION_NAME(CYCLE_BODYGUARD_HEALTH, "cycle_bodyguard_health")
-GTAV_ACTION_NAME(CYCLE_BODYGUARD_ARMOR, "cycle_bodyguard_armor")
-GTAV_ACTION_NAME(TOGGLE_BODYGUARD_INVINCIBLE, "toggle_bodyguard_invincible")
-GTAV_ACTION_NAME(CYCLE_BODYGUARD_FORMATION, "cycle_bodyguard_formation")
-GTAV_ACTION_NAME(CYCLE_BODYGUARD_AGGRESSION, "cycle_bodyguard_aggression")
-GTAV_ACTION_NAME(CYCLE_BODYGUARD_WEAPON, "cycle_bodyguard_weapon")
-GTAV_ACTION_NAME(CYCLE_BODYGUARD_ACCURACY, "cycle_bodyguard_accuracy")
-GTAV_ACTION_NAME(TOGGLE_BODYGUARD_BLIPS, "toggle_bodyguard_blips")
-GTAV_ACTION_NAME(BRING_BODYGUARDS, "bring_bodyguards")
-GTAV_ACTION_NAME(DISMISS_BODYGUARDS, "dismiss_bodyguards")
+// Companions / bodyguards. SPAWN_BODYGUARD allocates a ped and joins it to the player's
+// group, so it uses the same game-thread model-streaming lane as SPAWN_PED.
+GTAV_ACTION_NAME(SPAWN_BODYGUARD, 161, "spawn_bodyguard")
+GTAV_ACTION_NAME(CYCLE_BODYGUARD_HEALTH, 162, "cycle_bodyguard_health")
+GTAV_ACTION_NAME(CYCLE_BODYGUARD_ARMOR, 163, "cycle_bodyguard_armor")
+GTAV_ACTION_NAME(TOGGLE_BODYGUARD_INVINCIBLE, 164, "toggle_bodyguard_invincible")
+GTAV_ACTION_NAME(CYCLE_BODYGUARD_FORMATION, 165, "cycle_bodyguard_formation")
+// Companions: how tracked bodyguards react to threats (Passive / Defensive / Aggressive).
+// Drives combat attributes + event blocking on the game-thread bodyguard tick.
+GTAV_ACTION_NAME(CYCLE_BODYGUARD_AGGRESSION, 172, "cycle_bodyguard_aggression")
+// Companions: the weapon tracked bodyguards are armed with. An unarmed guard cannot defend
+// the player, so this loadout is what makes the aggression presets actually do something.
+GTAV_ACTION_NAME(CYCLE_BODYGUARD_WEAPON, 173, "cycle_bodyguard_weapon")
+// Companions: combat accuracy (hit chance) of tracked bodyguards, and a minimap-blip toggle
+// that tags each tracked guard on the radar.
+GTAV_ACTION_NAME(CYCLE_BODYGUARD_ACCURACY, 180, "cycle_bodyguard_accuracy")
+GTAV_ACTION_NAME(TOGGLE_BODYGUARD_BLIPS, 181, "toggle_bodyguard_blips")
+// Companions: bring the tracked bodyguards to the player, or dismiss them.
+GTAV_ACTION_NAME(BRING_BODYGUARDS, 166, "bring_bodyguards")
+GTAV_ACTION_NAME(DISMISS_BODYGUARDS, 167, "dismiss_bodyguards")
 
 /* Vehicle tyre ops */
-GTAV_ACTION_NAME(BURST_TYRES, "burst_tyres")
-GTAV_ACTION_NAME(FIX_TYRES, "fix_tyres")
+// Worker-safe tyre ops on the current vehicle.
+GTAV_ACTION_NAME(BURST_TYRES, 144, "burst_tyres")  // pop the current vehicle's tyres
+GTAV_ACTION_NAME(FIX_TYRES, 145, "fix_tyres")  // repair the current vehicle's tyres
 
 /* Vehicle autopilot (self-driving) */
-GTAV_ACTION_NAME(CYCLE_AUTOPILOT_MODE, "cycle_autopilot_mode")
-GTAV_ACTION_NAME(CYCLE_AUTOPILOT_AGGRESSION, "cycle_autopilot_aggression")
-GTAV_ACTION_NAME(CYCLE_AUTOPILOT_SPEED, "cycle_autopilot_speed")
-GTAV_ACTION_NAME(STOP_AUTOPILOT, "stop_autopilot")
+// Vehicle Autopilot (Vehicles > Autopilot). MODE cycles Off / Wander / To Waypoint,
+// AGGRESSION the driving-style flags (obey vs ignore traffic), SPEED the cruise speed.
+// STOP disengages. All four only mutate file-local state on the worker; the actual
+// TASK_VEHICLE_* / SET_DRIVE_TASK_* / CLEAR_PED_TASKS calls run on the game-thread
+// frame-hook tick (autopilot_game_thread_tick), like noclip.
+GTAV_ACTION_NAME(CYCLE_AUTOPILOT_MODE, 182, "cycle_autopilot_mode")
+GTAV_ACTION_NAME(CYCLE_AUTOPILOT_AGGRESSION, 183, "cycle_autopilot_aggression")
+GTAV_ACTION_NAME(CYCLE_AUTOPILOT_SPEED, 184, "cycle_autopilot_speed")
+GTAV_ACTION_NAME(STOP_AUTOPILOT, 185, "stop_autopilot")
 
-/* Minigames (fun modes). All of these natives are now pinned in
- * native_addresses_generated.h and live; minigame_natives_ready() is a defensive runtime
+/* Minigames (fun modes). All of these natives are now pinned in each target's
+ * native_addresses_*_generated.h and live; minigame_natives_ready() is a defensive runtime
  * gate that locks a mode only if one of its natives fails to resolve on a given build
  * (degrades safely instead of crashing). Flood remains labelled experimental. */
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_RIOT, "toggle_minigame_riot")
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_METEOR, "toggle_minigame_meteor")
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_STORM, "toggle_minigame_storm")
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_INFERNO, "toggle_minigame_inferno")
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_RAGDOLL, "toggle_minigame_ragdoll")
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_BLACKOUT, "toggle_minigame_blackout")
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_ZOMBIES, "toggle_minigame_zombies")
-GTAV_ACTION_NAME(TOGGLE_MINIGAME_FLOOD, "toggle_minigame_flood")
+// Minigame "fun modes": each is a mutually-exclusive per-frame MODE feature (the noclip
+// pattern) whose per-frame work runs on the game/script thread via the frame-hook tick, so
+// toggling refuses until the hook is live. Phase A (Riot..Storm) uses only already-pinned
+// natives; Phase B (Blackout..Flood) needs natives not yet in the pinned table and degrades
+// to an "unavailable"/locked row until they are resolved (make feature-native-header). The
+// ids are allocated together so this stable wire/save ABI does not move across the rollout.
+// nearby peds turn hostile + swarm
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_RIOT, 134, "toggle_minigame_riot")
+// explosions rain around the player
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_METEOR, 135, "toggle_minigame_meteor")
+// persistent thunderstorm + midnight
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_STORM, 136, "toggle_minigame_storm")
+// fires keep igniting around you
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_INFERNO, 137, "toggle_minigame_inferno")
+// nearby peds keep ragdolling
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_RAGDOLL, 138, "toggle_minigame_ragdoll")
+// Phase B: kill city/streetlights
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_BLACKOUT, 139, "toggle_minigame_blackout")
+// Phase B: spawned hostile horde
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_ZOMBIES, 140, "toggle_minigame_zombies")
+// Phase B: experimental rising water
+GTAV_ACTION_NAME(TOGGLE_MINIGAME_FLOOD, 141, "toggle_minigame_flood")
 
 /* Content spawner */
-GTAV_ACTION_NAME(SPAWN_PED, "spawn_ped")
-GTAV_ACTION_NAME(SPAWN_OBJECT, "spawn_object")
-GTAV_ACTION_NAME(SET_PLAYER_MODEL, "set_player_model")
+// Content: spawner (CREATE_PED/CREATE_OBJECT, game-thread + model streaming, like
+// SPAWN_VEHICLE). param = model joaat hash.
+GTAV_ACTION_NAME(SPAWN_PED, 125, "spawn_ped")
+GTAV_ACTION_NAME(SPAWN_OBJECT, 126, "spawn_object")
+// Skin changer: rebuild the player ped to a model (param = model joaat hash).
+// Game-thread + model-streaming, routed exactly like SPAWN_VEHICLE.
+GTAV_ACTION_NAME(SET_PLAYER_MODEL, 74, "set_player_model")
 /* Ped browser category filter (skin / spawn ped / bodyguard share the catalog). */
-GTAV_ACTION_NAME(CYCLE_PED_CATEGORY, "cycle_ped_category")
+// Ped browser category filter (skin changer / spawn ped / bodyguard). Re-filters the shared
+// ped catalog by category; owned in native_bridge.cpp like the vehicle-class filter (40).
+GTAV_ACTION_NAME(CYCLE_PED_CATEGORY, 174, "cycle_ped_category")
 /* Object browser category filter + spawn-placement controls (Spawn > Objects). */
-GTAV_ACTION_NAME(CYCLE_OBJECT_CATEGORY, "cycle_object_category")
-GTAV_ACTION_NAME(CYCLE_OBJECT_SPAWN_AT, "cycle_object_spawn_at")
-GTAV_ACTION_NAME(CYCLE_OBJECT_DISTANCE, "cycle_object_distance")
-GTAV_ACTION_NAME(CYCLE_OBJECT_HEADING, "cycle_object_heading")
-GTAV_ACTION_NAME(CYCLE_OBJECT_ON_GROUND, "cycle_object_on_ground")
+// Object browser category filter (Spawn > Objects). Re-filters the object catalog by
+// category; owned in native_bridge.cpp like the vehicle-class / ped-category filters.
+GTAV_ACTION_NAME(CYCLE_OBJECT_CATEGORY, 175, "cycle_object_category")
+// Object spawn-placement controls (feature-layer list cyclers; they tune file-local state
+// that spawn_object_model_hash() reads when placing the prop). SPAWN_AT picks the reference
+// frame (player vs gameplay camera), DISTANCE how far in front, HEADING the prop's facing,
+// ON_GROUND whether to snap it to the ground (PLACE_OBJECT_ON_GROUND_PROPERLY).
+GTAV_ACTION_NAME(CYCLE_OBJECT_SPAWN_AT, 176, "cycle_object_spawn_at")
+GTAV_ACTION_NAME(CYCLE_OBJECT_DISTANCE, 177, "cycle_object_distance")
+GTAV_ACTION_NAME(CYCLE_OBJECT_HEADING, 178, "cycle_object_heading")
+GTAV_ACTION_NAME(CYCLE_OBJECT_ON_GROUND, 179, "cycle_object_on_ground")
 /* Interactive object placement: enter controller-driven move/reorient for the last spawn,
  * plus the saved "auto-enter that mode after a spawn" display toggle. */
-GTAV_ACTION_NAME(MOVE_LAST_OBJECT, "move_last_object")
-GTAV_ACTION_NAME(TOGGLE_AUTO_EDIT_OBJECT, "toggle_auto_edit_object")
+// Spawn > Objects > interactive placement. MOVE_LAST_OBJECT enters a controller-driven
+// move/reorient mode for the most-recently-spawned object: it closes the menu and the
+// game-thread driver (object_move.inc) repositions the prop until Cross commits / Circle
+// reverts. TOGGLE_AUTO_EDIT_OBJECT (a saved display toggle) makes a spawn auto-enter that
+// mode. The mode itself is transient state, NOT a saved toggle, so it has no TOGGLE_ row.
+GTAV_ACTION_NAME(MOVE_LAST_OBJECT, 189, "move_last_object")
+GTAV_ACTION_NAME(TOGGLE_AUTO_EDIT_OBJECT, 190, "toggle_auto_edit_object")
 /* Internal game-thread model pre-warm job (no menu row). */
-GTAV_ACTION_NAME(PREWARM_MODEL, "prewarm_model")
+// Internal game-thread job (no menu row): warm a model into the streamer on the GAME thread
+// via the frame-hook drain, so a confirmed spawn/skin finds it resident and lands on the
+// first hook fire. Enqueued by gtav_features_prewarm_enqueue(); never dispatched from a row.
+GTAV_ACTION_NAME(PREWARM_MODEL, 142, "prewarm_model")
 /* Internal game-thread vehicle-preview texture-dict stream job (no menu row). */
-GTAV_ACTION_NAME(PREVIEW_TXD, "preview_txd")
+// Internal game-thread job (no menu row): stream the highlighted vehicle's preview texture
+// dict so the menu can DRAW_SPRITE its website thumbnail. REQUEST_STREAMED_TEXTURE_DICT is a
+// streaming native (NOT worker-safe, like PREWARM_MODEL), so the request runs on the frame-hook
+// drain; the worker reads a loaded flag and draws the sprite. Enqueued by
+// gtav_features_preview_set_target(); behind GTAV_MENU_ENABLE_VEHICLE_PREVIEW.
+GTAV_ACTION_NAME(PREVIEW_TXD, 156, "preview_txd")
 
 /* HUD overlay */
-GTAV_ACTION_NAME(TOGGLE_HUD, "toggle_hud")
-GTAV_ACTION_NAME(TOGGLE_HUD_SPEEDO, "toggle_hud_speedo")
-GTAV_ACTION_NAME(TOGGLE_HUD_COORDS, "toggle_hud_coords")
-GTAV_ACTION_NAME(TOGGLE_HUD_FPS, "toggle_hud_fps")
-GTAV_ACTION_NAME(TOGGLE_HUD_DISTANCE, "toggle_hud_distance")
-GTAV_ACTION_NAME(TOGGLE_DEBUG_OVERLAY, "toggle_debug_overlay")
+// Heads-up display overlay (rendered via the proven text lane, getter-driven).
+GTAV_ACTION_NAME(TOGGLE_HUD, 57, "toggle_hud")
+GTAV_ACTION_NAME(TOGGLE_HUD_SPEEDO, 58, "toggle_hud_speedo")
+GTAV_ACTION_NAME(TOGGLE_HUD_COORDS, 59, "toggle_hud_coords")
+GTAV_ACTION_NAME(TOGGLE_HUD_FPS, 60, "toggle_hud_fps")
+// Worker-safe: reuses natives the menu already calls.
+GTAV_ACTION_NAME(TOGGLE_HUD_DISTANCE, 63, "toggle_hud_distance")  // HUD: distance to waypoint blip
+// Debug / Native Explorer overlay: a read-only on-screen panel of frame-hook, job-queue,
+// native-resolution and weapon-fx diagnostic counters. Worker-safe (render only).
+GTAV_ACTION_NAME(TOGGLE_DEBUG_OVERLAY, 116, "toggle_debug_overlay")
 
 /* Menu customisation + keybinds */
-GTAV_ACTION_NAME(CYCLE_THEME, "cycle_theme")
-GTAV_ACTION_NAME(CYCLE_CUSTOM_COLOR, "cycle_custom_color")
-GTAV_ACTION_NAME(RESET_CUSTOM_THEME, "reset_custom_theme")
-GTAV_ACTION_NAME(CYCLE_REGION, "cycle_region")
-GTAV_ACTION_NAME(CYCLE_WORKER_HZ, "cycle_worker_hz")
-GTAV_ACTION_NAME(CYCLE_TOAST_TIME, "cycle_toast_time")
-GTAV_ACTION_NAME(CYCLE_MOTION, "cycle_motion")
-GTAV_ACTION_NAME(CYCLE_NAV_DELAY, "cycle_nav_delay")
-GTAV_ACTION_NAME(CYCLE_NAV_SPEED, "cycle_nav_speed")
-GTAV_ACTION_NAME(CYCLE_TOUCHPAD, "cycle_touchpad")
-GTAV_ACTION_NAME(CYCLE_PANEL_WIDTH, "cycle_panel_width")
-GTAV_ACTION_NAME(CYCLE_SAVED_VEHICLE_SLOT, "cycle_saved_vehicle_slot")
-GTAV_ACTION_NAME(CYCLE_OUTFIT_SLOT, "cycle_outfit_slot")
-GTAV_ACTION_NAME(CYCLE_KEYBIND_0, "cycle_keybind_0")
-GTAV_ACTION_NAME(CYCLE_KEYBIND_1, "cycle_keybind_1")
-GTAV_ACTION_NAME(CYCLE_KEYBIND_2, "cycle_keybind_2")
-GTAV_ACTION_NAME(CYCLE_KEYBIND_3, "cycle_keybind_3")
-GTAV_ACTION_NAME(START_SCENARIO, "start_scenario")
-GTAV_ACTION_NAME(STOP_SCENARIO, "stop_scenario")
-GTAV_ACTION_NAME(CYCLE_SCENARIO_CATEGORY, "cycle_scenario_category")
+// Recolours the menu. Pure display state (no game native), handled in menu.c before the
+// native-feature gate since it touches only the bridge's render state.
+GTAV_ACTION_NAME(CYCLE_THEME, 119, "cycle_theme")
+// Menu customisation: the in-menu custom-theme editor. CYCLE_CUSTOM_COLOR steps one colour
+// channel (the row's param selects it: 0-2 accent RGB, 3-5 selection RGB, 6-8 panel RGB) of the
+// mutable "Custom" theme; RESET_CUSTOM_THEME re-seeds it to the default palette. Pure render
+// state -- handled in the bridge, not the native-feature dispatch.
+GTAV_ACTION_NAME(CYCLE_CUSTOM_COLOR, 233, "cycle_custom_color")
+GTAV_ACTION_NAME(RESET_CUSTOM_THEME, 234, "reset_custom_theme")
+// Moves the panel left/right. Pure display state, handled in menu.c like CYCLE_THEME.
+GTAV_ACTION_NAME(CYCLE_REGION, 120, "cycle_region")
+// Menu Settings cyclers for the off-thread render cadence + toast dwell. Pure bridge state
+// (no game native), handled in menu.c like CYCLE_THEME/CYCLE_REGION: Worker Hz drives the
+// render over-sample rate (anti-flicker), Toast Time the notification dwell.
+GTAV_ACTION_NAME(CYCLE_WORKER_HZ, 147, "cycle_worker_hz")
+GTAV_ACTION_NAME(CYCLE_TOAST_TIME, 148, "cycle_toast_time")
+// Menu accessibility/feel cyclers (v13): Reduce Motion (Full/Reduced) suppresses the menu's
+// animations; Nav Delay / Nav Speed tune the D-pad auto-repeat cadence. All three are pure
+// bridge/menu state (no game native), handled in menu.c like the other Menu Settings cyclers.
+GTAV_ACTION_NAME(CYCLE_MOTION, 235, "cycle_motion")
+GTAV_ACTION_NAME(CYCLE_NAV_DELAY, 236, "cycle_nav_delay")
+GTAV_ACTION_NAME(CYCLE_NAV_SPEED, 237, "cycle_nav_speed")
+// Optional touchpad gesture input (Off/On). Pure bridge state (read by the live pad poll path),
+// handled in menu.c like the other Menu Settings cyclers.
+GTAV_ACTION_NAME(CYCLE_TOUCHPAD, 238, "cycle_touchpad")
+// Menu panel width (Narrow/Normal/Wide). Pure bridge render state, handled in menu.c like the
+// other Menu Settings cyclers.
+GTAV_ACTION_NAME(CYCLE_PANEL_WIDTH, 242, "cycle_panel_width")
+// Saved-vehicle / saved-outfit slot selectors (10 slots each): pick which slot Save/Spawn/Apply
+// act on. Pure worker-side selection state.
+GTAV_ACTION_NAME(CYCLE_SAVED_VEHICLE_SLOT, 240, "cycle_saved_vehicle_slot")
+GTAV_ACTION_NAME(CYCLE_OUTFIT_SLOT, 241, "cycle_outfit_slot")
+// Keybind cyclers: one per fixed bindable feature (slot). Each cycles its assigned button
+// combo over a curated list (incl. "Off"); the chosen combo fires the feature while the
+// menu is closed (see gtav_pad_input_map). Handled as cyclers in features.cpp, which pushes
+// the resolved bind table to pad_input. Keep these contiguous (slot = action - first).
+GTAV_ACTION_NAME(CYCLE_KEYBIND_0, 121, "cycle_keybind_0")
+GTAV_ACTION_NAME(CYCLE_KEYBIND_1, 122, "cycle_keybind_1")
+GTAV_ACTION_NAME(CYCLE_KEYBIND_2, 123, "cycle_keybind_2")
+GTAV_ACTION_NAME(CYCLE_KEYBIND_3, 124, "cycle_keybind_3")
+// Self > Scenarios. START_SCENARIO enters the highlighted scenario on the player; its .param
+// is the gtav_scenario_catalog index (not a hash), which the game-thread handler reads to pass
+// the scenario name to TASK_START_SCENARIO_IN_PLACE. STOP_SCENARIO clears it (CLEAR_PED_TASKS).
+// Both mutate the ped task tree -> game-thread gated. CYCLE_SCENARIO_CATEGORY re-filters the
+// scenario browser by category; owned in native_bridge.cpp like the other category filters.
+GTAV_ACTION_NAME(START_SCENARIO, 186, "start_scenario")
+GTAV_ACTION_NAME(STOP_SCENARIO, 187, "stop_scenario")
+GTAV_ACTION_NAME(CYCLE_SCENARIO_CATEGORY, 188, "cycle_scenario_category")
 
 /* Settings persistence */
-GTAV_ACTION_NAME(SAVE_PROFILE, "save_profile")
-GTAV_ACTION_NAME(LOAD_PROFILE, "load_profile")
+// Settings persistence (profile.cfg on /data).
+GTAV_ACTION_NAME(SAVE_PROFILE, 61, "save_profile")
+GTAV_ACTION_NAME(LOAD_PROFILE, 62, "load_profile")
 
-/* Session: experimental skip-prologue (flag + SP relaunch), game-thread gated. */
-GTAV_ACTION_NAME(SKIP_PROLOGUE, "skip_prologue")
+/* Session: experimental skip-prologue, game-thread gated. */
+// Session: experimental "Skip Prologue". Arms the worker tick to re-stamp the prologue's
+// flow-completion script globals (features/session.inc), so the next Story load skips it. Only
+// the menu row is behind GTAV_MENU_ENABLE_PROLOGUE_SKIP; a mailbox ACTIVATE_ACTION reaches it.
+GTAV_ACTION_NAME(SKIP_PROLOGUE, 146, "skip_prologue")
 
 /* Fly modes (game-thread velocity drivers; volatile mode state, not saved toggles). */
-GTAV_ACTION_NAME(CYCLE_FLY_MODE, "cycle_fly_mode")
-GTAV_ACTION_NAME(CYCLE_VEHICLE_FLY, "cycle_vehicle_fly")
+// Fly modes (game-thread drivers, velocity-driven; distinct from noclip's freeze-teleport).
+// CYCLE_FLY_MODE: Self > Movement > Fly (Off/On/Fast) flies the player ped on foot.
+// CYCLE_VEHICLE_FLY: Vehicles > Fly (Off/On/Fast) flies the current vehicle. Both are LIST
+// cyclers backed by volatile mode state (not saved toggle bits); the driver self-refuses until
+// the frame hook is live (the velocity/gravity/camera natives fault off the game thread).
+GTAV_ACTION_NAME(CYCLE_FLY_MODE, 216, "cycle_fly_mode")
+GTAV_ACTION_NAME(CYCLE_VEHICLE_FLY, 217, "cycle_vehicle_fly")
 
 /* Gun toolkit (game-thread raycast driver; volatile active-gun mode state). */
-GTAV_ACTION_NAME(CYCLE_ACTIVE_GUN, "cycle_active_gun")
+// Weapons > Gun Toolkit. LIST cycler (Off/Gravity/Teleport/Kaboom) selecting the active gun;
+// the game-thread driver raycasts the camera aim and applies the effect on the fire button.
+// Volatile mode state (not a saved toggle); self-refuses until the frame hook is live (the
+// raycast/explosion natives fault off the game thread).
+GTAV_ACTION_NAME(CYCLE_ACTIVE_GUN, 218, "cycle_active_gun")
 
 /* World spectacle (Wind worker-safe; Camera Shake game-thread re-assert; Fireworks PTFX job). */
-GTAV_ACTION_NAME(CYCLE_WIND, "cycle_wind")
-GTAV_ACTION_NAME(CYCLE_CAM_SHAKE, "cycle_cam_shake")
-GTAV_ACTION_NAME(SPAWN_FIREWORKS, "spawn_fireworks")
+// World > Spectacle. CYCLE_WIND (Calm/Breezy/Windy/Gale) is a worker-safe global wind setter
+// (like weather). CYCLE_CAM_SHAKE (Off/Small/Medium/Large) is a game-thread re-asserted camera
+// shake (volatile mode state). SPAWN_FIREWORKS is a game-thread PTFX streaming job (request the
+// named asset, then start the non-looped fx at the player) -- gated to the frame hook like the
+// spawn actions.
+GTAV_ACTION_NAME(CYCLE_WIND, 219, "cycle_wind")
+GTAV_ACTION_NAME(CYCLE_CAM_SHAKE, 220, "cycle_cam_shake")
+GTAV_ACTION_NAME(SPAWN_FIREWORKS, 221, "spawn_fireworks")
 
 /* Fun + parity wave: No-Reload, Slippery, Teleport Into Last Vehicle, Free Camera (+ speed),
  * Vehicle Rocket Boost, Explosive Melee, Spooner entity tweaks, Weapon attachments. */
-GTAV_ACTION_NAME(TOGGLE_NO_RELOAD, "toggle_no_reload")
-GTAV_ACTION_NAME(TOGGLE_SLIPPERY, "toggle_slippery")
-GTAV_ACTION_NAME(TELEPORT_LAST_VEHICLE, "teleport_last_vehicle")
-GTAV_ACTION_NAME(FREE_CAM, "free_cam")
-GTAV_ACTION_NAME(CYCLE_FREE_CAM_SPEED, "cycle_free_cam_speed")
-GTAV_ACTION_NAME(VEHICLE_ROCKET_BOOST, "vehicle_rocket_boost")
-GTAV_ACTION_NAME(TOGGLE_EXPLOSIVE_MELEE, "toggle_explosive_melee")
-GTAV_ACTION_NAME(DUPLICATE_LAST_ENTITY, "duplicate_last_entity")
-GTAV_ACTION_NAME(ATTACH_LAST_ENTITY, "attach_last_entity")
-GTAV_ACTION_NAME(DETACH_LAST_ENTITY, "detach_last_entity")
-GTAV_ACTION_NAME(CYCLE_ENTITY_ALPHA, "cycle_entity_alpha")
-GTAV_ACTION_NAME(CYCLE_ATTACH_SUPP, "cycle_attach_supp")
-GTAV_ACTION_NAME(CYCLE_ATTACH_SCOPE, "cycle_attach_scope")
-GTAV_ACTION_NAME(CYCLE_ATTACH_GRIP, "cycle_attach_grip")
-GTAV_ACTION_NAME(CYCLE_ATTACH_CLIP, "cycle_attach_clip")
-GTAV_ACTION_NAME(CYCLE_ATTACH_FLASH, "cycle_attach_flash")
-GTAV_ACTION_NAME(APPLY_ATTACHMENTS, "apply_attachments")
-GTAV_ACTION_NAME(REMOVE_ATTACHMENTS, "remove_attachments")
+// Weapons: No-Reload / Infinite Clip. SET_PED_INFINITE_AMMO_CLIP is re-asserted on the
+// game-thread tick (it touches the ped weapon state); the toggle itself is a worker-side flag
+// flip (the native is not entity-allocation, so it is not gated, just re-asserted game-thread).
+GTAV_ACTION_NAME(TOGGLE_NO_RELOAD, 222, "toggle_no_reload")
+// Vehicles: Slippery Roads -- constant reduced tyre grip (ice physics), distinct from Drift Mode
+// (which is speed-gated). SET_VEHICLE_REDUCE_GRIP is a worker-safe field store re-asserted each
+// tick on the current vehicle, the same lane as Drift.
+GTAV_ACTION_NAME(TOGGLE_SLIPPERY, 223, "toggle_slippery")
+// Self > Teleport: warp the player into their last-driven vehicle (GET_LAST_DRIVEN_VEHICLE ->
+// SET_PED_INTO_VEHICLE). Both walk the ped/vehicle managers, so this is a game-thread-gated
+// one-shot drained by the frame hook (locked until the hook is live), like the spawn rows.
+GTAV_ACTION_NAME(TELEPORT_LAST_VEHICLE, 224, "teleport_last_vehicle")
+// Self > Free Camera: enter a DETACHED cinematic camera (distinct from Noclip, which moves the
+// ped). Enters a transient mode -- closes the menu, Circle exits -- driven on the game-thread
+// frame hook (the scripted-cam natives touch render-script state). Refuses until the hook is
+// live, like the fly / gun-toolkit modes. CYCLE_FREE_CAM_SPEED tunes the fly speed worker-side.
+GTAV_ACTION_NAME(FREE_CAM, 225, "free_cam")
+GTAV_ACTION_NAME(CYCLE_FREE_CAM_SPEED, 226, "cycle_free_cam_speed")
+// Vehicles: Rocket Boost -- a one-shot vertical impulse (APPLY_FORCE_TO_ENTITY) on the current
+// vehicle. Touches a live CVehicle, so it is a game-thread-gated one-shot (frame-hook drain).
+GTAV_ACTION_NAME(VEHICLE_ROCKET_BOOST, 227, "vehicle_rocket_boost")
+// Weapons > Combat Effects: Explosive Melee -- a held toggle whose game-thread tick spawns a
+// small owned explosion at each unarmed/melee impact (reuses the explosive-ammo machinery).
+// Refuses until the hook is live, like Explosive/Fire Ammo.
+GTAV_ACTION_NAME(TOGGLE_EXPLOSIVE_MELEE, 228, "toggle_explosive_melee")
+// Act on the most-recently spawned/selected entity in the menu's roster. DUPLICATE re-spawns the
+// same model nearby (reuses the spawn lane). ATTACH/DETACH bind it to the player.
+// CYCLE_ENTITY_ALPHA fades it (SET_ENTITY_ALPHA). All but the alpha cycler touch entity managers
+// -> game-thread gated.
+GTAV_ACTION_NAME(DUPLICATE_LAST_ENTITY, 229, "duplicate_last_entity")
+GTAV_ACTION_NAME(ATTACH_LAST_ENTITY, 230, "attach_last_entity")
+GTAV_ACTION_NAME(DETACH_LAST_ENTITY, 231, "detach_last_entity")
+GTAV_ACTION_NAME(CYCLE_ENTITY_ALPHA, 232, "cycle_entity_alpha")
+// Weapons > Attachments (weapon_attachments.inc): per-slot staged Off/On cyclers committed to the
+// equipped weapon by APPLY_ATTACHMENTS. The give/remove-component natives are game-thread-only
+// (action_needs_main_thread), so the cyclers stage worker-side and Apply rides the gated lane;
+// the per-weapon component catalog lives in weapon_attachments.inc (kWAttach).
+GTAV_ACTION_NAME(CYCLE_ATTACH_SUPP, 243, "cycle_attach_supp")
+GTAV_ACTION_NAME(CYCLE_ATTACH_SCOPE, 244, "cycle_attach_scope")
+GTAV_ACTION_NAME(CYCLE_ATTACH_GRIP, 245, "cycle_attach_grip")
+GTAV_ACTION_NAME(CYCLE_ATTACH_CLIP, 246, "cycle_attach_clip")
+GTAV_ACTION_NAME(CYCLE_ATTACH_FLASH, 247, "cycle_attach_flash")
+GTAV_ACTION_NAME(APPLY_ATTACHMENTS, 248, "apply_attachments")
+GTAV_ACTION_NAME(REMOVE_ATTACHMENTS, 249, "remove_attachments")
 
 /* Fork-inspired gameplay and presentation settings; existing IDs stay stable. */
-GTAV_ACTION_NAME(TOGGLE_SPAWN_PRESERVE_SPEED, "toggle_spawn_preserve_speed")
-GTAV_ACTION_NAME(TOGGLE_SPAWN_REPLACE_PREVIOUS, "toggle_spawn_replace_previous")
-GTAV_ACTION_NAME(TOGGLE_SPAWN_AIRCRAFT_IN_FLIGHT, "toggle_spawn_aircraft_in_flight")
-GTAV_ACTION_NAME(CYCLE_POPULATION_DENSITY, "cycle_population_density")
-GTAV_ACTION_NAME(SPAWN_CROWD, "spawn_crowd")
-GTAV_ACTION_NAME(TOGGLE_MAINTAIN_CROWD, "toggle_maintain_crowd")
-GTAV_ACTION_NAME(CYCLE_SPEEDOMETER_LAYOUT, "cycle_speedometer_layout")
-GTAV_ACTION_NAME(CYCLE_LANGUAGE, "cycle_language")
-GTAV_ACTION_NAME(CYCLE_WEAPON_CATEGORY, "cycle_weapon_category")
-GTAV_ACTION_NAME(APPLY_PACK_TIMECYCLE, "apply_pack_timecycle")
-GTAV_ACTION_NAME(PLAY_PACK_PTFX, "play_pack_ptfx")
-GTAV_ACTION_NAME(UNINSTALL_PACK, "uninstall_pack")
-GTAV_ACTION_NAME(TOGGLE_PACK_COMPONENT, "toggle_pack_component")
-GTAV_ACTION_NAME(PACK_HIDE, "pack_hide")
-GTAV_ACTION_NAME(EXPORT_RETAIL_FILE, "export_retail_file")
-GTAV_ACTION_NAME(REVERT_PACK_OVERRIDES, "revert_pack_overrides")
-GTAV_ACTION_NAME(TOGGLE_SPAWN_UPGRADED, "toggle_spawn_upgraded")
-GTAV_ACTION_NAME(CYCLE_KIT_SLOT, "cycle_kit_slot")
-GTAV_ACTION_NAME(CYCLE_KIT_PART, "cycle_kit_part")
-GTAV_ACTION_NAME(CYCLE_WEAPON_COMPONENT, "cycle_weapon_component")
+GTAV_ACTION_NAME(TOGGLE_SPAWN_PRESERVE_SPEED, 253, "toggle_spawn_preserve_speed")
+GTAV_ACTION_NAME(TOGGLE_SPAWN_REPLACE_PREVIOUS, 254, "toggle_spawn_replace_previous")
+GTAV_ACTION_NAME(TOGGLE_SPAWN_AIRCRAFT_IN_FLIGHT, 255, "toggle_spawn_aircraft_in_flight")
+GTAV_ACTION_NAME(CYCLE_POPULATION_DENSITY, 256, "cycle_population_density")
+GTAV_ACTION_NAME(SPAWN_CROWD, 257, "spawn_crowd")
+GTAV_ACTION_NAME(TOGGLE_MAINTAIN_CROWD, 258, "toggle_maintain_crowd")
+GTAV_ACTION_NAME(CYCLE_SPEEDOMETER_LAYOUT, 259, "cycle_speedometer_layout")
+GTAV_ACTION_NAME(CYCLE_LANGUAGE, 260, "cycle_language")
+// Weapon Browser "Category" selector (All / each weapon category / Custom). Handled in the bridge
+// like the other browser selectors: stepping it re-filters the weapon rows below it.
+GTAV_ACTION_NAME(CYCLE_WEAPON_CATEGORY, 284, "cycle_weapon_category")
+// Custom Packs page: apply a pack timecycle modifier (descriptor `spawn timecycle` row, param =
+// joaat of its name) at full strength, or clear it when it is the applied one. Game thread.
+GTAV_ACTION_NAME(APPLY_PACK_TIMECYCLE, 285, "apply_pack_timecycle")
+// Custom Packs page: play a pack particle effect once at the player (descriptor `spawn ptfx
+// <asset>:<effect>` row, param = joaat of that model text). Requests the pack dictionary and
+// re-queues itself (bounded) until it is loaded. Game thread.
+GTAV_ACTION_NAME(PLAY_PACK_PTFX, 286, "play_pack_ptfx")
+// Custom Packs page "Uninstall < id >" (pick then apply): param 1/2 step the target installed
+// pack, 0 removes it from packs/active and packs/installed and renames its pack.cfg to
+// pack.cfg.uninstalled (files stay). Worker side, behind the menu's two-press confirm.
+GTAV_ACTION_NAME(UNINSTALL_PACK, 287, "uninstall_pack")
+// Custom Packs page: toggle a pack weapon component (descriptor `spawn component
+// <weapon>:<component>` row, param = joaat of that model text) on that weapon, giving and
+// equipping the weapon first when it is not the current one. Game thread.
+GTAV_ACTION_NAME(TOGGLE_PACK_COMPONENT, 288, "toggle_pack_component")
+// One-press load stage after the maps: hide the stock map entities of a descriptor `hide` row
+// (param = merged hide row) with CREATE_MODEL_HIDE for the session; param 0xffff (host
+// `pack-unhide`) removes every applied row with REMOVE_MODEL_HIDE. Game thread.
+GTAV_ACTION_NAME(PACK_HIDE, 289, "pack_hide")
+// Host `menu-ctl.sh export-templates`: read one allow-listed retail file (param = row of
+// custom_retail_export.inc, the vehicle converter's encrypted templates) through the game's
+// common.rpf packfile on the main thread, then write the plaintext to
+// /data/GTAVMenu/custom/exports/<name> on the worker (temp + rename). No arbitrary paths.
+GTAV_ACTION_NAME(EXPORT_RETAIL_FILE, 290, "export_retail_file")
+// Custom Packs > Manage Packs "Revert overrides": put every stock member the loaded packs
+// override back on its stock archive (handle + overlay node). All or nothing: refuses while any
+// target is loaded, requested or referenced. Game thread, behind the menu's two-press confirm.
+GTAV_ACTION_NAME(REVERT_PACK_OVERRIDES, 291, "revert_pack_overrides")
+// Vehicles > Spawn Options "Spawn Upgraded" (a toggle): new vehicles get Spawn Maxed's
+// performance and the top part of every visual slot their mod kit has (lsc.inc).
+GTAV_ACTION_NAME(TOGGLE_SPAWN_UPGRADED, 292, "toggle_spawn_upgraded")
+// LS Customs "Part Type" (list_kinds.def SETTING): one of the kit slots the current car has parts
+// for (every SET_VEHICLE_MOD slot 0..49 but the toggle mods); "Part" (CHOICE): stage one of that
+// slot's parts, Cross fits it. Worker-safe like the per-slot mod rows.
+GTAV_ACTION_NAME(CYCLE_KIT_SLOT, 293, "cycle_kit_slot")
+GTAV_ACTION_NAME(CYCLE_KIT_PART, 294, "cycle_kit_part")
+// Weapons > Attachments "Component" (list_kinds.def CHOICE): one of the components the equipped
+// weapon's meta lists (a pack weapon's own weapons.meta, else the Attachments table); Cross fits
+// or removes it on the game thread (weapon_components.inc). Worker-staged like the tint row.
+GTAV_ACTION_NAME(CYCLE_WEAPON_COMPONENT, 295, "cycle_weapon_component")
 
 #undef GTAV_ACTION_NAME
 #undef GTAV_MOD_SLOT_NAME

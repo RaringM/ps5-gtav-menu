@@ -46,12 +46,13 @@ def boot_pools_text(mode: str, growth: str) -> str:
     return "Probe build, boot pools off: pools stay at stock sizes."
 
 
-# One plugins.ini entry per host; each is merged into that host's existing file.
+# One plugins.ini entry per host; each is merged into that host's existing file. The rows are the
+# host key, its name, its plugin folder, its plugins.ini, the suffix after the PRX path, and how to start.
 HOSTS = (
     (
         "goldhen",
         "GoldHEN 2.3 or newer",
-        "/data/GoldHEN/plugins/gtav_menu.prx",
+        "/data/GoldHEN/plugins",
         "/data/GoldHEN/plugins.ini",
         "",
         "Enable plugin loading in GoldHEN's settings, then cold-launch",
@@ -59,7 +60,7 @@ HOSTS = (
     (
         "nexhen",
         "nexHEN PS4 v1.00",
-        "/data/nexHEN/plugins/gtav_menu.prx",
+        "/data/nexHEN/plugins",
         "/data/nexHEN/plugins.ini",
         "?autoload",
         "Cold-launch",
@@ -67,7 +68,15 @@ HOSTS = (
 )
 
 
-def instructions(digest: str, title: str, title_id: str, mode: str = "full", growth: str = "") -> str:
+def ini_example(host: str, sections: list[tuple[str, str]]) -> str:
+    """A host's plugins.ini example: one ``[title]`` section per (title ID, PRX file name)."""
+    _, _, folder, _, suffix, _ = next(row for row in HOSTS if row[0] == host)
+    return "\n".join(f"[{title}]\n{folder}/{plugin}{suffix}\n" for title, plugin in sections)
+
+
+def instructions(
+    digest: str, title: str, title_id: str, mode: str = "full", growth: str = "", plugin: str = "gtav_menu.prx"
+) -> str:
     probe = mode != "full"
     heading = f"GTAV Menu plugin boot-pool probe ({mode})" if probe else "GTAV Menu plugin candidate"
     warning = (
@@ -78,21 +87,21 @@ def instructions(digest: str, title: str, title_id: str, mode: str = "full", gro
     )
     hosts = "\n".join(f"""### {name}
 
-1. Copy `gtav_menu.prx` to `{prx}`.
+1. Copy `{plugin}` to `{folder}/{plugin}`.
 2. Merge the `[{title_id}]` entry from `{key}-plugins.ini.example` into the existing
    `{ini}`: add the line under that section, or add the section if it is missing. Keep the
    file and its other plugins; comment out (`;`) any other GTA V menu plugin in the section.
 3. {launch} GTA V Legacy {title}.
-""" for key, name, prx, ini, _, launch in HOSTS)
+""" for key, name, folder, ini, _, launch in HOSTS)
     return f"""# {heading} — {title}
 {warning}
-`gtav_menu.prx` is a fake-signed SELF PRX plugin for GoldHEN 2.3 or newer and for nexHEN PS4
+`{plugin}` is a fake-signed SELF PRX plugin for GoldHEN 2.3 or newer and for nexHEN PS4
 v1.00. It is a plugin, not a payload: it needs no payload loader or debugger.
 SHA-256: `{digest}`.
-This build has passed host checks; this build has not run on hardware. Earlier builds of the same
-plugin passed load, menu, action, profile/touchpad, unload and relaunch checks under GoldHEN, and
+This build has passed host checks; this build has not run on hardware. Earlier CUSA00411 01.57
+builds passed load, menu, action, profile/touchpad, unload and relaunch checks under GoldHEN, and
 load, menu, unload and reload, relaunch, a custom-pack load and the ped/vehicle capacity growth
-under nexHEN PS4 v1.00, on firmware 9.00.
+under nexHEN PS4 v1.00, on firmware 9.00. That evidence does not qualify another game build.
 
 {boot_pools_text(mode, growth)} The `boot-pool:` lines in the log say what happened;
 creating `/data/GTAVMenu/boot-pools.off` turns boot pools off.
@@ -115,6 +124,45 @@ to close, features to shut down, the original hook and pad import to be restored
 to continue normally. Repeat clean load/unload cycles and one game relaunch before
 treating the lifecycle as dependable. Stop at the first crash, hang, wrong fingerprint,
 failed restoration, duplicate hook, or uncertain module state and retain the log.
+"""
+
+
+def bundle_readme(targets: list[dict[str, object]]) -> str:
+    """The README at the top of the release's PS4 plugin ZIP (tools/release.py): which folder holds the
+    plugin for each game, and the install steps. ``targets`` rows name titleId, contentVersion, folder
+    and plugin, in release order."""
+    rows = "\n".join(
+        f"| {row['titleId']} | {row['contentVersion']} | `{row['folder']}/` | `{row['plugin']}` |" for row in targets
+    )
+    hosts = "\n".join(f"""### {name}
+
+1. Copy the plugin file from your game's folder to `{folder}/`.
+2. Merge your title's section from `{key}-plugins.ini.example` into the existing
+   `{ini}`: add the line under that section, or add the section if it is
+   missing. Keep the file and its other plugins; comment out (`;`) any other GTA V menu plugin
+   in the section.
+3. {launch} GTA V Legacy.
+""" for key, name, folder, ini, _, launch in HOSTS)
+    return f"""# GTAV Menu PS4 plugin
+
+The menu for GTA V Legacy on a PS4, as a plugin for GoldHEN 2.3 or newer and for nexHEN PS4 v1.00.
+Each folder holds the plugin for one game version. Install the one for your game:
+
+| Title ID | Game version | Folder | Plugin file |
+| --- | --- | --- | --- |
+{rows}
+
+The plugin checks the game's code bytes before it changes anything and refuses any game build other
+than its own; `/data/GTAVMenu/ps4-plugin.log` says why.
+
+## Install
+
+Install the plugin under one host. The folder's `README.md` has the plugin's SHA-256 and the checks
+for a first launch.
+
+{hosts}
+Open the menu in Story Mode with **R1 + D-pad Left**. `package-manifest.json` lists each folder's
+target, plugin file and hashes.
 """
 
 
@@ -145,23 +193,31 @@ def stage(
     if mode == "full" and probe is not None:
         raise ValidationError(f"--probe {probe} given for a full (release) build")
     growth = growth_text(target_manifest) if mode == "full" else ""
+    target = json.loads(target_manifest.read_text(encoding="utf-8"))
+    # The file it installs as (delivery.plugin, which validate() checked): one per title, so each
+    # title's plugins.ini section names its own PRX.
+    plugin = target["delivery"]["plugin"]
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
-    staged_prx = output / "gtav_menu.prx"
+    staged_prx = output / plugin
     shutil.copy2(prx, staged_prx)
-    target = json.loads(target_manifest.read_text(encoding="utf-8"))
     examples = []
-    for key, _, prx_path, _, suffix, _ in HOSTS:
+    for key, *_ in HOSTS:
         example = output / f"{key}-plugins.ini.example"
-        example.write_text(f"[{target['titleId']}]\n{prx_path}{suffix}\n", encoding="utf-8")
+        example.write_text(ini_example(key, [(target["titleId"], plugin)]), encoding="utf-8")
         examples.append(example)
     validation_path = output / "validation.json"
     validation_path.write_text(json.dumps(validation, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     readme = output / "README.md"
     readme.write_text(
         instructions(
-            sha256(staged_prx), f"{target['titleId']} {target['contentVersion']}", target["titleId"], mode, growth
+            sha256(staged_prx),
+            f"{target['titleId']} {target['contentVersion']}",
+            target["titleId"],
+            mode,
+            growth,
+            plugin,
         ),
         encoding="utf-8",
     )

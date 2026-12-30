@@ -198,7 +198,7 @@
     "customLane": {
       "json": "data/custom_lane/cusa00411-01.57.json",
       "header": "gtavmenu/custom_lane_addresses_cusa00411-01.57_generated.h",
-      "sha256": "97bbe81dc2d0d58da70c1cb23b7466fbae95071495ce74cb29df6adb2db54000"
+      "sha256": "08f5f38ea69e6271c63b19c67e68b24cc9419b178938fb9ac231668ac5230f08"
     },
     "targetHeader": "gtavmenu/ps4_target_cusa00411-01.57_generated.h",
     "injection": {
@@ -220,11 +220,19 @@
       "storage": true,
       "scriptGlobals": true,
       "vehiclePreview": true,
-      "buttonGlyphs": false,
       "instructionalScaleform": true,
       "touchpad": true,
       "customPacks": true,
       "bootPools": true
+    },
+    "nativeShapes": {
+      "spriteNatives": true
     }
+  },
+  "delivery": {
+    "plugin": "gtav_menu.prx"
+  },
+  "release": {
+    "order": 0
   }
 }

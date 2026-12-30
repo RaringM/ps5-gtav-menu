@@ -1,6 +1,6 @@
 // Script-globals subsystem implementation. See include/gtavmenu/script_globals.h.
 //
-// The pure core (joaat / pattern scan / index extract / decompose) is always
+// The pure core (pattern scan / index extract / decompose) is always
 // compiled and host-tested. The runtime state machine that walks the RAGE script
 // VM and writes the despawn-control global is behind GTAV_MENU_ENABLE_SCRIPT_GLOBALS.
 
@@ -13,22 +13,6 @@ const uint8_t gtav_despawn_global_pattern[GTAV_DESPAWN_GLOBAL_PATTERN_LEN] = {
     0x56, 0x00, 0x00, 0x71, 0x2E, 0x00, 0x00, 0x62,
 };
 const char gtav_despawn_global_mask[GTAV_DESPAWN_GLOBAL_PATTERN_LEN + 1] = "x????x???x??xx??x";
-
-uint32_t gtav_joaat(const char* s) {
-  uint32_t h = 0;
-  if (s == NULL) return 0;
-  for (; *s; ++s) {
-    unsigned char c = (unsigned char)*s;
-    if (c >= 'A' && c <= 'Z') c = (unsigned char)(c + ('a' - 'A'));
-    h += c;
-    h += h << 10;
-    h ^= h >> 6;
-  }
-  h += h << 3;
-  h ^= h >> 11;
-  h += h << 15;
-  return h;
-}
 
 uint32_t gtav_read_u24le(const uint8_t* p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);

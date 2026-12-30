@@ -8,12 +8,17 @@ the compile (``src/module/ps4/bridge.cpp``).
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 from gtavmenu_tools.target_profile import PS4_FEATURE_KEYS, REPO_ROOT, load_manifest
 
+# make/ps4-plugin.mk's GTAV_PS4_TARGET default; it must be a shipped target.
 DEFAULT_TARGET = "cusa00411-01.57"
+# The gateway page is the plugin's own layout, not a game fact: its relay sits at this offset
+# (GTAV_PS4_PLUGIN_RELAY_OFFSET in the generated plugin header).
+GATEWAY_RELAY_OFFSET = 0x100
 
 # Fixed for every PS4 one-shot worker: the menu, features and drawing all run inside the hooked
 # PLAYER_PED_ID call on the game thread; there is no scePad import, render-phase callback, rootdir
@@ -23,7 +28,6 @@ PLATFORM_DEFINES = (
     "GTAV_MENU_PHASE_DRAW_LIST=1",
     "GTAV_RENDER_PHASE_INTERCEPT=1",
     "GTAV_MENU_ENABLE_PAD_INPUT=0",
-    "GTAV_MENU_RENDER_DIAGNOSTICS=0",
     "GTAV_MENU_ENABLE_FRAME_HOOK=1",
     "GTAV_FEATURES_SKIP_FRAME_HOOK_SETUP=1",
     # gtav_features_init runs from _main on the debugger's ELF thread, and a profile import calls
@@ -33,7 +37,6 @@ PLATFORM_DEFINES = (
     "GTAV_MENU_DISABLE_LOG_IO=1",
     # No kernel log in the freestanding worker: the host reads the control block instead.
     "GTAV_MENU_HAS_WORKER_KLOG=0",
-    "GTAV_MENU_WORKER_TEXT_OVERLAY_RENDER_LIST=1",
     # The menu ticks once per game frame; menu_timing.h rescales its 60 Hz durations, and there is
     # no worker loop for the Worker Hz row to tune.
     "GTAV_MENU_TICK_HZ=30u",
@@ -62,7 +65,6 @@ FEATURE_MACROS: dict[str, tuple[str, bool] | None] = {
     "vehicleClasses": ("GTAV_MENU_ENABLE_VEHICLE_CLASSES", False),
     "scriptGlobals": ("GTAV_MENU_ENABLE_SCRIPT_GLOBALS", False),
     "vehiclePreview": ("GTAV_MENU_ENABLE_VEHICLE_PREVIEW", False),
-    "buttonGlyphs": ("GTAV_MENU_ENABLE_BUTTON_GLYPHS", False),
     "instructionalScaleform": ("GTAV_MENU_ENABLE_INSTRUCTIONAL_SCALEFORM", False),
     "customPacks": ("GTAV_MENU_ENABLE_CUSTOM_PACKS", False),
     # Source-selection features: make/ps4-plugin.mk adds or drops translation units for these.
@@ -77,10 +79,11 @@ FEATURE_MACROS: dict[str, tuple[str, bool] | None] = {
 }
 assert set(FEATURE_MACROS) == set(PS4_FEATURE_KEYS), "every PS4 feature key needs a build mapping"
 
-# Extra defines an enabled feature implies. The PS4 native table binds DRAW_SPRITE and the streamed
-# texture natives only on request (their 1.57 argument shapes are reviewed: 12 DRAW_SPRITE slots).
-FEATURE_IMPLIES: dict[str, tuple[str, ...]] = {
-    "vehiclePreview": ("GTAV_MENU_BIND_SPRITE_NATIVES=1",),
+# Defines a reviewed argument shape adds (the manifest's build.nativeShapes), with the feature that uses
+# it: the PS4 native table binds DRAW_SPRITE and the streamed texture natives only where their
+# argument lists are reviewed for that build.
+SHAPE_DEFINES: dict[str, tuple[str, str]] = {
+    "spriteNatives": ("vehiclePreview", "GTAV_MENU_BIND_SPRITE_NATIVES=1"),
 }
 
 # build.features key -> the shared translation units it adds, as (directory, stem) pairs relative to
@@ -107,6 +110,103 @@ def feature_sources(features: dict[str, object]) -> list[tuple[str, str]]:
     return units
 
 
+def ps4_targets(root: Path = REPO_ROOT) -> tuple[str, ...]:
+    """Every PS4 target with a manifest in data/targets/ps4/, by stem."""
+    return tuple(sorted(path.stem for path in (root / "data/targets/ps4").glob("*.json")))
+
+
+def shipped_targets(root: Path = REPO_ROOT) -> tuple[str, ...]:
+    """The PS4 targets a release ships, in release order: those whose manifest has a `release` block.
+
+    A target is added to the release only after it passes the hardware ladder; until then it builds
+    and tests like the others but has no release block.
+    """
+    shipped = []
+    for stem in ps4_targets(root):
+        release = _read(target_manifest_path(stem, root)).get("release")
+        if isinstance(release, dict):
+            shipped.append((release.get("order"), stem))
+    return tuple(
+        stem for _, stem in sorted(shipped, key=lambda row: (row[0] if isinstance(row[0], int) else 1 << 30, row[1]))
+    )
+
+
+def plugin_file(target: str, root: Path = REPO_ROOT) -> str:
+    """The PRX file name the target installs as (its manifest's delivery.plugin)."""
+    delivery = _read(target_manifest_path(target, root)).get("delivery")
+    if not isinstance(delivery, dict) or not isinstance(delivery.get("plugin"), str):
+        raise ValueError(f"{target} names no delivery.plugin")
+    return delivery["plugin"]
+
+
+def _read(path: Path) -> dict[str, object]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def identity_key(manifest: dict[str, object]) -> tuple[object, ...]:
+    """What the PRX's preflight compares on a console: the text and data mappings, the version and
+    hook bytes, and the enabled natives' prologue fingerprints. Two targets with the same key could not
+    be told apart there."""
+    loader, mappings = manifest["loader"], manifest["mappings"]
+    assert isinstance(loader, dict) and isinstance(mappings, dict)
+    natives = manifest["enabledNatives"]
+    assert isinstance(natives, list)
+    return (
+        json.dumps(mappings, sort_keys=True),
+        str(loader["versionBytes"]).lower(),
+        str(loader["hookBytes"]).lower(),
+        tuple(sorted(str(row["sha256"]) for row in natives)),
+    )
+
+
+def validate_targets(root: Path = REPO_ROOT) -> list[str]:
+    """Problems between PS4 targets (empty when none): each one must validate on its own, no two may
+    share a title and version or a console identity, a title ships at most one target (plugins.ini
+    picks the PRX by title section), and shipped PRX file names are distinct."""
+    problems: list[str] = []
+    seen_versions: dict[tuple[str, str], str] = {}
+    seen_identities: dict[tuple[object, ...], str] = {}
+    shipped_titles: dict[str, str] = {}
+    shipped_orders: dict[object, str] = {}
+    title_files: dict[str, str] = {}
+    file_titles: dict[str, str] = {}
+    for stem in ps4_targets(root):
+        path = target_manifest_path(stem, root)
+        try:
+            manifest, profile = load_manifest(path)
+        except (OSError, ValueError) as exc:
+            problems.append(f"{stem}: {exc}")
+            continue
+        version = (str(profile["titleId"]), str(profile["contentVersion"]))
+        if version in seen_versions:
+            problems.append(f"{stem} and {seen_versions[version]} are both {version[0]} {version[1]}")
+        seen_versions[version] = stem
+        key = identity_key(manifest)
+        if key in seen_identities:
+            problems.append(f"{stem} and {seen_identities[key]} have the same console identity")
+        seen_identities[key] = stem
+        # One PRX file name per title: every version of a title installs over the same file.
+        title, name = version[0], str(profile["plugin"])
+        if title_files.setdefault(title, name) != name:
+            problems.append(f"{stem} names {name}, but {title} installs as {title_files[title]}")
+        if file_titles.setdefault(name, title) != title:
+            problems.append(f"{stem} and {file_titles[name]}'s title both install as {name}")
+        release = profile["release"]
+        if isinstance(release, dict):
+            if title in shipped_titles:
+                problems.append(f"{stem} and {shipped_titles[title]} both ship for {title}")
+            shipped_titles[title] = stem
+            order = release["order"]
+            if order in shipped_orders:
+                problems.append(f"{stem} and {shipped_orders[order]} share release order {order}")
+            shipped_orders[order] = stem
+    if sorted(o for o in shipped_orders if isinstance(o, int)) != list(range(len(shipped_orders))):
+        problems.append("shipped release orders must run 0..n-1")
+    if DEFAULT_TARGET not in shipped_titles.values():
+        problems.append(f"the default target {DEFAULT_TARGET} is not shipped")
+    return problems
+
+
 def default_target() -> str:
     """The PS4 target stem the tools use: ``GTAV_PS4_TARGET`` (as for make), else the default."""
     return os.environ.get("GTAV_PS4_TARGET") or DEFAULT_TARGET
@@ -121,7 +221,8 @@ def load_config(manifest_path: Path) -> dict[str, object]:
     if profile["platform"] != "ps4":
         raise ValueError(f"{manifest_path} is not a PS4 target manifest")
     features = profile["features"]
-    assert isinstance(features, dict)
+    shapes = profile["nativeShapes"]
+    assert isinstance(features, dict) and isinstance(shapes, dict)
     defines = list(PLATFORM_DEFINES)
     for key in PS4_FEATURE_KEYS:
         mapping = FEATURE_MACROS[key]
@@ -131,7 +232,7 @@ def load_config(manifest_path: Path) -> dict[str, object]:
         enabled = bool(features[key])
         defines.append(f"{macro}={int(enabled != inverted)}")
         if enabled:
-            defines.extend(FEATURE_IMPLIES.get(key, ()))
+            defines.extend(define for shape, (user, define) in SHAPE_DEFINES.items() if user == key and shapes[shape])
     native = profile["nativeAddresses"]
     capabilities = profile["capabilities"]
     assert isinstance(native, dict) and isinstance(capabilities, dict)

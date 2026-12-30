@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "target": "cusa00411-01.57",
+  "tables": {
+    "weapon components": {
+      "retail": 465,
+      "cap": 470,
+      "measured": false,
+      "evidence": "not measured on CUSA00411 01.57: the shared Legacy table's 465/470 baseline is assumed"
+    },
+    "weapon info files": {
+      "retail": 154,
+      "cap": 160,
+      "measured": false,
+      "evidence": "not measured on CUSA00411 01.57: the shared Legacy table's 154/160 baseline is assumed"
+    },
+    "weapon models": {
+      "retail": 547,
+      "cap": 610,
+      "measured": true,
+      "evidence": "CUSA00411 01.57 HW-2 pack-live-checks.json `weapon 547/610`"
+    },
+    "vehicle models": {
+      "retail": 637,
+      "cap": 640,
+      "measured": true,
+      "evidence": "CUSA00411 01.57 HW-2 pack-live-checks.json `vehicle 637/640`"
+    },
+    "ped models": {
+      "retail": 435,
+      "cap": 440,
+      "measured": true,
+      "evidence": "CUSA00411 01.57 HW-2 pack-live-checks.json `ped 435/440`"
+    }
+  }
+}

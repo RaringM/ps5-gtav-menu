@@ -24,17 +24,28 @@ address + offset default to the RE'd values but can be overridden for read-only 
 from __future__ import annotations
 
 import argparse
-from pathlib import PurePosixPath
+import sys
+from pathlib import Path, PurePosixPath
 
-from gtavmenu_tools.ps5debug import load_menu_client, read_u64
-from gtavmenu_tools.target import APP_VERSION, PED_OFFSET, PLAYER_PED_ANCHOR, TITLE_ID, VERSION_SIGNATURE_ADDR
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.ps5debug import Ps5DebugNg, read_u64  # noqa: E402
+from gtavmenu_tools.target import (  # noqa: E402
+    APP_VERSION,
+    PED_OFFSET,
+    PLAYER_PED_ANCHOR,
+    TITLE_ID,
+    VERSION_SIGNATURE_ADDR,
+)
 
 # Single-sourced from the target manifest (data/targets/*.json) via gtavmenu_tools.target,
 # so a game update is re-pinned in one place instead of copied across every tool.
 EXPECTED_TITLE_ID = TITLE_ID
 EXPECTED_APP_VERSION = APP_VERSION
 
-# RE'd from PLAYER_PED_ID's handler (see module docstring / docs/script-globals-design.md).
+# Read from PLAYER_PED_ID's handler (see the module docstring).
 DEFAULT_ANCHOR_ADDR = PLAYER_PED_ANCHOR  # static holding the player-manager base pointer
 DEFAULT_PED_OFFSET = PED_OFFSET  # base + 8 = local player CPed*
 
@@ -87,7 +98,7 @@ def validate_foreground_process(client, foreground: dict, pid: int) -> list[str]
     return errors
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host")
     ap.add_argument("--port", type=int, default=744)
@@ -104,8 +115,7 @@ def main(argv=None) -> int:
     if not args.host:
         ap.error("--host is required")
 
-    mod = load_menu_client()
-    cli = mod.Ps5DebugNg(args.host, args.port, timeout=args.timeout)
+    cli = Ps5DebugNg(args.host, args.port, timeout=args.timeout)
     fg = cli.foreground()
     pid = args.pid if args.pid is not None else int(fg.get("pid") or 0)
     identity_errors = validate_foreground_process(cli, fg, pid)

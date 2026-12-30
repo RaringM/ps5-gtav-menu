@@ -30,14 +30,20 @@ import argparse
 import json
 import math
 import struct
+import sys
 import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from gtavmenu_tools.bounds import View, composite_info
-from gtavmenu_tools.meta_resource import stored_deflate
-from make_pmap import flags_for_pages
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.asset_formats import align_up  # noqa: E402
+from gtavmenu_tools.bounds import View, composite_info  # noqa: E402
+from gtavmenu_tools.meta_resource import stored_deflate  # noqa: E402
+from make_pmap import flags_for_pages  # noqa: E402
 
 __all__ = ["BoundsError", "Box", "Template", "boxes_of", "build", "compare_layout", "main", "read_template", "verify"]
 
@@ -179,7 +185,7 @@ def read_template(path: Path, fallback: Template | None = None) -> Template:
 
 
 def _align(value: int) -> int:
-    return (value + 15) & ~15
+    return align_up(value, 16)
 
 
 def _put_bound_header(buf: bytearray, at: int, vft: int, word04: int, kind: int, lo, hi, margin: float) -> None:

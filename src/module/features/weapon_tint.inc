@@ -1,6 +1,6 @@
 // Weapons > Weapon Tint: recolour the player's equipped weapon.
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace, AFTER
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features, AFTER
 // world.inc (for stage_step). SET_PED_WEAPON_TINT_INDEX is a modify-existing weapon-field setter
 // -- worker-safe class (like the LSC setters), NOT the give/remove weapon-manager lane that has to
 // run on the game thread. Flagged for hardware verification like the rest of the wave.

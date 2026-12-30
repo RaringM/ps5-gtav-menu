@@ -76,12 +76,12 @@ if str(_HERE) not in sys.path:  # `python3 -I` (an --instance-ymap is untrusted 
     sys.path.insert(0, str(_HERE))
 
 import argparse  # noqa: E402
-import json  # noqa: E402
 import math  # noqa: E402
 import struct  # noqa: E402
 
 from gtavmenu_tools.asset_formats import AssetError  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
+from gtavmenu_tools.io import write_json  # noqa: E402
 from gtavmenu_tools.meta_resource import Meta, joaat_cs, stored_deflate  # noqa: E402
 from gtavmenu_tools.ymap import read_ymap  # noqa: E402
 from make_addon_mlo import ARCH_NAME, MAP_TYPES, TYPES_ARCHETYPES, MloError, _array, read_resource  # noqa: E402
@@ -560,7 +560,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if spec is not None:
         args.exterior_spec.parent.mkdir(parents=True, exist_ok=True)
-        args.exterior_spec.write_text(json.dumps(spec, indent=1) + "\n")
+        write_json(args.exterior_spec, spec, indent=1)
         print(f"wrote {args.exterior_spec} map={spec['name']} entities={len(spec['entities'])}")
         for row in spec["entities"]:
             x, y, z = row["position"]

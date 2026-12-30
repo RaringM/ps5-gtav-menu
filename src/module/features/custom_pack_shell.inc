@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included by custom_rpf.inc in place of
+// Source fragment of custom_packs.cpp, textually included by custom_rpf.inc in place of
 // custom_pack_data.inc and custom_pack_world.inc when GTAV_MENU_CUSTOM_PACK_ENGINE is 0.
 //
 // Engine-less pack lane (a target without a custom lane): no GTAV_LANE_* address exists, no
@@ -23,9 +23,9 @@ static void pack_world_note(const char* format, ...) {
 }
 
 // No pack interiors: teleports never wait for interior collision.
-__attribute__((unused)) static void pack_interior_diag_tick() {}
+__attribute__((unused)) void pack_interior_diag_tick() {}
 
-__attribute__((unused)) static int pack_interior_collision_ready() {
+__attribute__((unused)) int pack_interior_collision_ready() {
   return 1;
 }
 
@@ -38,7 +38,7 @@ static uint32_t g_pack_tc_applied;
 // named modifier at full strength, or clear it when this row applied it last. Without the engine
 // the modifier table is not read, so only stock modifiers apply, and the toggle follows the last
 // row applied here rather than the game's current index.
-static uint32_t apply_pack_timecycle(uint32_t param) {
+uint32_t apply_pack_timecycle(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_APPLY_PACK_TIMECYCLE;
   if (!g_n.set_timecycle_modifier || !g_n.clear_timecycle_modifier)
     return unavailable(action, "missing timecycle natives");
@@ -46,7 +46,7 @@ static uint32_t apply_pack_timecycle(uint32_t param) {
   if (__atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE))
     for (int i = 0; i < g_pack.spawn_count && !name; ++i)
       if (g_pack.spawns[i].kind == GTAV_CUSTOM_PACK_SPAWN_TIMECYCLE &&
-          pack_joaat(g_pack.spawns[i].model) == param)
+          gtav_joaat(g_pack.spawns[i].model) == param)
         name = g_pack.spawns[i].model;
   if (!name) return unavailable(action, "not a screen effect of the loaded packs");
   const int clear = g_pack_tc_applied == param;
@@ -73,7 +73,7 @@ static int pack_ptfx_row(uint32_t param, char* asset, char* effect) {
     const char* model = g_pack.spawns[i].model;
     const char* colon = strchr(model, ':');
     if (g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_PTFX || !colon ||
-        pack_joaat(model) != param)
+        gtav_joaat(model) != param)
       continue;
     snprintf(asset, GTAV_CUSTOM_PACK_NAME_MAX, "%.*s", (int)(colon - model), model);
     snprintf(effect, GTAV_CUSTOM_PACK_NAME_MAX, "%s", colon + 1);
@@ -86,7 +86,7 @@ static int pack_ptfx_row(uint32_t param, char* asset, char* effect) {
 // particle dictionary, re-queue on the game thread until it is loaded (bounded), then play the
 // effect once at the player's feet. The Fireworks job's natives; without the engine the store is
 // not read, so only stock dictionaries load and a wrong name ends in the load timeout.
-static uint32_t play_pack_ptfx(uint32_t param) {
+uint32_t play_pack_ptfx(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_PLAY_PACK_PTFX;
   static time_t deadline = 0;
   static uint32_t pending = 0;

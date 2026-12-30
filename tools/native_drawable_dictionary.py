@@ -63,7 +63,8 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
     sys.path.insert(0, str(_HERE))
 
-from gtavmenu_tools.asset_formats import AssetError, decode_resource  # noqa: E402
+from gtavmenu_tools.asset_formats import PAGE_FIELDS, AssetError, decode_resource, next_pow2, page_flags  # noqa: E402
+from gtavmenu_tools.asset_formats import page_sizes as pc_pages  # noqa: E402
 from gtavmenu_tools.hashes import joaat  # noqa: E402
 
 SYS, GFX = 0x50000000, 0x60000000
@@ -73,7 +74,7 @@ MAX_PAYLOAD = 1 << 28
 MAX_ENTRIES = 4096
 MAX_TAG_CHAIN = 4096
 # Flag count fields (shift, width) by rank; rank r holds pages of (512 << base) << (8 - r).
-PC_FIELDS = ((4, 1), (5, 2), (7, 4), (11, 6), (17, 7), (24, 1), (25, 1), (26, 1), (27, 1))
+PC_FIELDS = PAGE_FIELDS
 PAGE_FLOOR = {"sys": 64 * 1024, "gfx": 8 * 1024}
 MIN_PAGE = 8 * 1024
 INFO_HEADER, INFO_RECORD = 16, 8
@@ -528,35 +529,16 @@ def parse_drawable(blob: bytes, *, coverage: bool = True) -> Graph:
 # ---- writer -------------------------------------------------------------------------------------
 
 
-def pc_pages(flags: int) -> list[int]:
-    return [
-        (512 << (flags & 15)) << (8 - rank)
-        for rank, (shift, width) in enumerate(PC_FIELDS)
-        for _ in range((flags >> shift) & ((1 << width) - 1))
-    ]
-
-
 def flags_for_pages(sizes: list[int]) -> int:
     """Low 28 flag bits for a largest-first page list; the smallest base that expresses it (retail)."""
     if not sizes:
         return 0
     if sizes != sorted(sizes, reverse=True) or any(s & (s - 1) for s in sizes):
         raise DictionaryError("page sizes must be a largest-first list of powers of two")
-    for nibble in range(16):
-        base, flags = 512 << nibble, nibble
-        for rank, (shift, width) in enumerate(PC_FIELDS):
-            count = sizes.count(base << (8 - rank))
-            if count >= 1 << width:
-                break
-            flags |= count << shift
-        else:
-            if pc_pages(flags) == sizes:
-                return flags
-    raise DictionaryError(f"no page flags express {len(sizes)} pages {sorted(set(sizes))}")
-
-
-def _pow2(value: int) -> int:
-    return 1 << max(0, (value - 1).bit_length())
+    flags = page_flags(sizes)
+    if flags is None:
+        raise DictionaryError(f"no page flags express {len(sizes)} pages {sorted(set(sizes))}")
+    return flags
 
 
 @dataclass
@@ -602,12 +584,12 @@ def _pack_region(
         pending = [o.alloc for o in remaining] + ([root.alloc] if root is not None and not pages else [])
         largest, total = max(pending), sum(pending)
         floor = PAGE_FLOOR[region] if previous is None else min(previous, PAGE_FLOOR[region])
-        size = max(_pow2(largest), floor, min_page)
+        size = max(next_pow2(largest), floor, min_page)
         if total < size:
             # Tail: the largest power of two below what is left, unless that leaves more than half
             # of it again (then one page of the next power of two), as retail tails do (32K+16K).
-            low = max(_pow2(largest), min_page, 1 << (total.bit_length() - 1))
-            size = low if total <= low + low // 2 else max(low, _pow2(total))
+            low = max(next_pow2(largest), min_page, 1 << (total.bit_length() - 1))
+            size = low if total <= low + low // 2 else max(low, next_pow2(total))
         cursor, placed, left = 0, {}, []
         if root is not None and not pages:
             placed[id(root)] = 0
@@ -625,7 +607,7 @@ def _pack_region(
         remaining, previous = left, size
     # Shrink the last page to the smallest power of two that holds it.
     size, placed, used = pages[-1]
-    pages[-1] = (max(min_page, min(size, _pow2(used))), placed, used)
+    pages[-1] = (max(min_page, min(size, next_pow2(used))), placed, used)
     sizes = [p[0] for p in pages]
     if sizes != sorted(sizes, reverse=True):
         raise DictionaryError(f"{region} pages are not largest first: {sizes}")
@@ -1046,12 +1028,12 @@ def main(argv: list[str] | None = None) -> int:
     rt.add_argument("pdd", type=Path)
     rt.add_argument("--layout", choices=("retain", "pack"), default="pack")
     rt.add_argument("--ties", choices=("walk", "source"), default="walk", help="pack: equal-size order")
-    rt.add_argument("--out", type=Path)
+    rt.add_argument("--out", "--output", type=Path)
     rp = sub.add_parser("replace", help="give one key a deep copy of another key's drawable")
     rp.add_argument("pdd", type=Path)
     rp.add_argument("--entry", required=True)
     rp.add_argument("--with", dest="source", required=True)
-    rp.add_argument("--out", type=Path, required=True)
+    rp.add_argument("--out", "--output", type=Path, required=True)
     rp.add_argument("--pmt", type=Path, help="check the variation info against the output")
     cp = sub.add_parser("compare", help="semantic comparison of two dictionaries")
     cp.add_argument("a", type=Path)

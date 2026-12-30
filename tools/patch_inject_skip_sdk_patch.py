@@ -14,6 +14,7 @@ and the build broke with nothing pointing at the cause.
 
 from __future__ import annotations
 
+import argparse
 import struct
 import sys
 from pathlib import Path
@@ -94,11 +95,10 @@ def _call_sites(data: bytes, text: dict, target: int) -> list[tuple[int, int]]:
     return found
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) != 1:
-        raise SystemExit("usage: patch_inject_skip_sdk_patch.py <elf>")
-
-    path = Path(argv[0])
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("elf", type=Path, help="the SDK-linked payload ELF, patched in place")
+    path = parser.parse_args(argv).elf
     data = bytearray(path.read_bytes())
     sections, shstrndx = _sections(data)
 

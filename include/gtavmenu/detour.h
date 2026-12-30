@@ -17,8 +17,6 @@ typedef struct GtavDetour {
   void* gateway;
   size_t gateway_length;
   uint8_t original[GTAV_MENU_DETOUR_MAX_LEN];
-  uint8_t patched[GTAV_MENU_DETOUR_MAX_LEN];
-  int prevalidated_no_read;
   int installed;
 } GtavDetour;
 
@@ -36,21 +34,9 @@ int gtav_detour_build_gateway(uint8_t* out, size_t out_len, uintptr_t address,
 int gtav_detour_install_abs_jump(GtavDetour* detour, uintptr_t address, void* destination,
                                  size_t patch_len, const uint8_t* expected, size_t expected_len,
                                  int dry_run);
-int gtav_detour_install_abs_jump_prevalidated(GtavDetour* detour, uintptr_t address,
-                                              void* destination, size_t patch_len,
-                                              const uint8_t* original, size_t original_len,
-                                              int dry_run);
-int gtav_detour_install_trampoline(GtavDetour* detour, uintptr_t address, void* destination,
-                                   size_t patch_len, const uint8_t* expected, size_t expected_len,
-                                   void** original_out);
 int gtav_detour_prepare_trampoline_prevalidated(GtavDetour* detour, uintptr_t address,
                                                 size_t patch_len, const uint8_t* original,
                                                 size_t original_len, void** original_out);
-int gtav_detour_probe_patch_protection(uintptr_t address, size_t patch_len);
-int gtav_detour_install_trampoline_prevalidated(GtavDetour* detour, uintptr_t address,
-                                                void* destination, size_t patch_len,
-                                                const uint8_t* original, size_t original_len,
-                                                void** original_out);
 int gtav_detour_install_trampoline_prevalidated_publish(
     GtavDetour* detour, uintptr_t address, void* destination, size_t patch_len,
     const uint8_t* original, size_t original_len, GtavDetourPublishOriginalFn publish_original,

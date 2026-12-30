@@ -147,8 +147,6 @@ extern "C" void gtav_frame_hook_probe_snapshot(GtavFrameHookProbeSnapshot* out) 
   out->last_fsbase = 0;
   out->last_real_fsbase = 0;
   out->last_script_context = 0;
-  out->last_native_thread = 0;
-  out->last_native_thread_vtable = 0;
   out->tls_ctx_off = 0;
 }
 

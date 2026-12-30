@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included by custom_rpf.inc inside the
+// Source fragment of custom_packs.cpp, textually included by custom_rpf.inc inside the
 // CUSTOM_PACKS && PS5 branch of the runtime pack lane.
 //
 // Pack archetype definitions (.ptyp via DLC_ITYP_REQUEST) and map data (.pmap activation).
@@ -13,10 +13,8 @@ static const struct {
   uintptr_t vtable;
   uintptr_t load;
   uint8_t pin[32];
-} kItypMounter = {GTAV_LANE_kItypMounterIface,
-                  GTAV_LANE_kItypMounterVtable,
-                  GTAV_LANE_kItypMounterLoad,
-                  GTAV_LANE_kItypMounterLoadBytes};
+} kItypMounter = {GTAV_LANE_kItypMounterIface, GTAV_LANE_kItypMounterVtable,
+                  GTAV_LANE_kItypMounterLoad, GTAV_LANE_kItypMounterLoadBytes};
 static const uint32_t kItypRequestType = 174;
 // Per typ row (bit = row). uint64_t: GTAV_CUSTOM_PACK_TYP_CAP rows.
 static uint64_t g_pack_typs_loaded;
@@ -41,8 +39,7 @@ static const uint8_t kTypFindSlotBytes[] = GTAV_LANE_kTypFindSlotBytes;
 // used.
 static const char* pack_typ_named_slot_def(const char* file, char* name, size_t name_size,
                                            int32_t* slot, uintptr_t* def,
-                                           uint32_t* status = nullptr,
-                                           uint32_t* handle = nullptr) {
+                                           uint32_t* status = nullptr, uint32_t* handle = nullptr) {
   typedef int32_t (*FindSlotFn)(uintptr_t, const char*);
   if (*(const volatile uintptr_t*)kTypStore != kTypStoreVtable ||
       ((const volatile uintptr_t*)kTypStoreVtable)[0x48 / 8] != kTypFindSlot ||
@@ -143,12 +140,13 @@ static const char* pack_bind_typ_dependency(uint32_t row, uint32_t archetypes_fr
   return nullptr;
 }
 
-static uint32_t load_pack_typ(uint32_t param) {
+uint32_t load_pack_typ(uint32_t param) {
   typedef bool (*LoadDataFileFn)(void*, const void*);
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_TYP;
   if (g_rpf_index < 0) return unavailable(action, "pack is not registered");
   if (param >= (uint32_t)g_pack.typ_count) return unavailable(action, "pack typ row out of range");
-  if (g_pack_typs_loaded & (1ull << param)) return unavailable(action, "pack typ row already loaded");
+  if (g_pack_typs_loaded & (1ull << param))
+    return unavailable(action, "pack typ row already loaded");
   if (!texture_action_is_stable_main_thread())
     return unavailable(action, "pack phase/thread gate refused");
   if (!pack_archives_resident())
@@ -187,8 +185,9 @@ static uint32_t load_pack_typ(uint32_t param) {
     if ((status & 3u) != 1u && archetypes_free < kRetailTypHeadroom)
       return unavailable(action, "archetype pool headroom gate refused for a stock typ");
     pack_world_note("pack typ %u %s stock slot=%d flags=0x%x status=0x%x archetypes_free=%u",
-                    (unsigned)param, name, (int)slot, (unsigned)*(const volatile uint32_t*)(def + 0x10),
-                    (unsigned)status, (unsigned)archetypes_free);
+                    (unsigned)param, name, (int)slot,
+                    (unsigned)*(const volatile uint32_t*)(def + 0x10), (unsigned)status,
+                    (unsigned)archetypes_free);
   }
   // A pack typ's stock dependency (`typdep`) is bound before the request reads it.
   if (const char* problem = pack_bind_typ_dependency(param, archetypes_free)) {
@@ -245,8 +244,10 @@ static uint32_t load_pack_typ(uint32_t param) {
 // count, clearing the IPL-disabled bit like REQUEST_IPL when it is set.
 static const uintptr_t kMapStore = GTAV_LANE_kMapStore;
 static const uintptr_t kMapStoreVtable = GTAV_LANE_kMapStoreVtable;
-static const uintptr_t kMapFindSlot = GTAV_LANE_kMapFindSlot;  // store vt+0x48 (store, name) -> slot or -1
-static const uintptr_t kMapEnableIpl = GTAV_LANE_kMapEnableIpl;  // (slot, name hash, 0), REQUEST_IPL's call
+static const uintptr_t kMapFindSlot =
+    GTAV_LANE_kMapFindSlot;  // store vt+0x48 (store, name) -> slot or -1
+static const uintptr_t kMapEnableIpl =
+    GTAV_LANE_kMapEnableIpl;  // (slot, name hash, 0), REQUEST_IPL's call
 static const uintptr_t kRemoveObject = GTAV_LANE_kRemoveObject;  // (global index) -> bool
 static const uint8_t kRemoveObjectBytes[] = GTAV_LANE_kRemoveObjectBytes;
 static const uint8_t kMapFindSlotBytes[] = GTAV_LANE_kMapFindSlotBytes;
@@ -255,7 +256,8 @@ static const uint8_t kMapEnableIplBytes[] = GTAV_LANE_kMapEnableIplBytes;
 // Main thread only (the find-slot hashes the name and reads the store's map).
 static int pack_typ_resident(uint32_t row) {
   typedef int32_t (*FindSlotFn)(uintptr_t, const char*);
-  if (row >= (uint32_t)g_pack.typ_count || *(const volatile uintptr_t*)kTypStore != kTypStoreVtable ||
+  if (row >= (uint32_t)g_pack.typ_count ||
+      *(const volatile uintptr_t*)kTypStore != kTypStoreVtable ||
       ((const volatile uintptr_t*)kTypStoreVtable)[0x48 / 8] != kTypFindSlot ||
       memcmp((const void*)kTypFindSlot, kTypFindSlotBytes, sizeof(kTypFindSlotBytes)) != 0)
     return -1;
@@ -267,7 +269,8 @@ static int pack_typ_resident(uint32_t row) {
   const uintptr_t infos = *(const volatile uintptr_t*)kTextureEntries;
   if (slot < 0 || (uint32_t)slot >= size || !infos) return -1;
   const uint32_t base = *(const volatile uint32_t*)(kTypStore + 8);
-  const uint32_t status = *(const volatile uint32_t*)(infos + ((uintptr_t)base + (uint32_t)slot) * 8u + 4u);
+  const uint32_t status =
+      *(const volatile uint32_t*)(infos + ((uintptr_t)base + (uint32_t)slot) * 8u + 4u);
   return (status & 3u) == 1u ? 1 : 0;
 }
 
@@ -281,8 +284,8 @@ static int pack_typs_resident() {
 static uint32_t g_pack_maps_requested;  // per map row (bit = row): GTAV_CUSTOM_PACK_MAP_CAP rows
 static_assert(GTAV_CUSTOM_PACK_MAP_CAP <= 32, "map row masks are uint32_t");
 static volatile int g_pack_map_waiting_typs;  // last map request refused only for typ residency
-static uint32_t g_pack_maps_finished;  // activated (teleport row ready)
-static uint32_t g_pack_maps_failed;    // stopped for good: never retried, fails the one-press load
+static uint32_t g_pack_maps_finished;         // activated (teleport row ready)
+static uint32_t g_pack_maps_failed;  // stopped for good: never retried, fails the one-press load
 static int32_t g_pack_map_slots[GTAV_CUSTOM_PACK_MAP_CAP];
 static uint8_t g_pack_map_reloaded[GTAV_CUSTOM_PACK_MAP_CAP];
 
@@ -293,7 +296,8 @@ static int pack_map_store_ok() {
          ((const volatile uintptr_t*)kMapStoreVtable)[0x48 / 8] == kMapFindSlot &&
          memcmp((const void*)kMapFindSlot, kMapFindSlotBytes, sizeof(kMapFindSlotBytes)) == 0 &&
          memcmp((const void*)kMapEnableIpl, kMapEnableIplBytes, sizeof(kMapEnableIplBytes)) == 0 &&
-         memcmp((const void*)kRequestObject, kRequestObjectBytes, sizeof(kRequestObjectBytes)) == 0 &&
+         memcmp((const void*)kRequestObject, kRequestObjectBytes, sizeof(kRequestObjectBytes)) ==
+             0 &&
          memcmp((const void*)kRemoveObject, kRemoveObjectBytes, sizeof(kRemoveObjectBytes)) == 0 &&
          *(const volatile uint32_t*)(kMapStore + 0x54) == 0x28u;
 }
@@ -324,7 +328,8 @@ static void pack_map_basename(uint32_t row, char* name, size_t size) {
 // (make_static_pbn.py writes one); the first call requests, later calls confirm.
 static const uintptr_t kBoundsStore = GTAV_LANE_kBoundsStore;
 static const uintptr_t kBoundsStoreVtable = GTAV_LANE_kBoundsStoreVtable;
-static const uintptr_t kBoundsFindSlot = GTAV_LANE_kBoundsFindSlot;  // vt+0x48 (store, name) -> slot or -1
+static const uintptr_t kBoundsFindSlot =
+    GTAV_LANE_kBoundsFindSlot;  // vt+0x48 (store, name) -> slot or -1
 static const uint8_t kBoundsFindSlotBytes[] = GTAV_LANE_kBoundsFindSlotBytes;
 static uint32_t g_pack_bounds_requested;  // per bounds row (bit = row): GTAV_CUSTOM_PACK_BOUNDS_CAP
 static_assert(GTAV_CUSTOM_PACK_BOUNDS_CAP <= 32, "bounds row masks are uint32_t");
@@ -338,7 +343,8 @@ static int pack_bounds_store_ok() {
          ((const volatile uintptr_t*)kBoundsStoreVtable)[0x48 / 8] == kBoundsFindSlot &&
          memcmp((const void*)kBoundsFindSlot, kBoundsFindSlotBytes, sizeof(kBoundsFindSlotBytes)) ==
              0 &&
-         memcmp((const void*)kRequestObject, kRequestObjectBytes, sizeof(kRequestObjectBytes)) == 0 &&
+         memcmp((const void*)kRequestObject, kRequestObjectBytes, sizeof(kRequestObjectBytes)) ==
+             0 &&
          *(const volatile uint32_t*)(kBoundsStore + 0x54) == 0x10u;
 }
 
@@ -349,12 +355,13 @@ static uint32_t pack_bounds_status(int32_t slot) {
                : UINT32_MAX;
 }
 
-static uint32_t load_pack_bounds(uint32_t param) {
+uint32_t load_pack_bounds(uint32_t param) {
   typedef int32_t (*FindSlotFn)(uintptr_t, const char*);
   typedef void (*RequestObjectFn)(uint32_t, uint32_t);
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_BOUNDS;
   if (g_rpf_index < 0) return unavailable(action, "pack is not registered");
-  if (param >= (uint32_t)g_pack.bounds_count) return unavailable(action, "pack bounds row out of range");
+  if (param >= (uint32_t)g_pack.bounds_count)
+    return unavailable(action, "pack bounds row out of range");
   if ((g_pack_bounds_finished | g_pack_bounds_failed) & (1u << param))
     return unavailable(action, "pack bounds row already loaded");
   if (!texture_action_is_stable_main_thread())
@@ -369,7 +376,8 @@ static uint32_t load_pack_bounds(uint32_t param) {
     if (char* dot = strrchr(name, '.')) *dot = '\0';
     const int32_t slot = ((FindSlotFn)kBoundsFindSlot)(kBoundsStore, name);
     const uint32_t size = *(const volatile uint32_t*)(kBoundsStore + 0x50);
-    if (slot < 0 || (uint32_t)slot >= size) return unavailable(action, "pack bounds slot not found");
+    if (slot < 0 || (uint32_t)slot >= size)
+      return unavailable(action, "pack bounds slot not found");
     const uintptr_t defs = *(const volatile uintptr_t*)(kBoundsStore + 0x40);
     const uintptr_t flags = *(const volatile uintptr_t*)(kBoundsStore + 0x48);
     const uintptr_t def = defs ? defs + (uintptr_t)(uint32_t)slot * 0x10u : 0;
@@ -382,8 +390,8 @@ static uint32_t load_pack_bounds(uint32_t param) {
     g_pack_bounds_records[param] = *(const volatile uint32_t*)(kBoundsStore + 0x1d8);
     g_pack_bounds_requested |= 1u << param;
     gtav_worker_klog("GTAVMenu pack bounds request before");
-    ((RequestObjectFn)kRequestObject)(*(const volatile uint32_t*)(kBoundsStore + 8) + (uint32_t)slot,
-                                      7u);
+    ((RequestObjectFn)kRequestObject)(
+        *(const volatile uint32_t*)(kBoundsStore + 8) + (uint32_t)slot, 7u);
     gtav_worker_klog("GTAVMenu pack bounds request returned");
     snprintf(message, sizeof(message), "pack bounds %u slot=%d requested status=0x%x; retry",
              (unsigned)param, (int)slot, (unsigned)pack_bounds_status(slot));
@@ -393,11 +401,13 @@ static uint32_t load_pack_bounds(uint32_t param) {
   const int32_t slot = g_pack_bounds_slots[param];
   const uint32_t status = pack_bounds_status(slot);
   if ((status & 3u) != 1u) {
-    snprintf(message, sizeof(message), "pack bounds load pending status=0x%x; retry", (unsigned)status);
+    snprintf(message, sizeof(message), "pack bounds load pending status=0x%x; retry",
+             (unsigned)status);
     return unavailable(action, message);
   }
   const uintptr_t defs = *(const volatile uintptr_t*)(kBoundsStore + 0x40);
-  const uintptr_t bound = defs ? *(const volatile uintptr_t*)(defs + (uintptr_t)(uint32_t)slot * 0x10u) : 0;
+  const uintptr_t bound =
+      defs ? *(const volatile uintptr_t*)(defs + (uintptr_t)(uint32_t)slot * 0x10u) : 0;
   const uintptr_t boxes = *(const volatile uintptr_t*)(kBoundsStore + 0xd0);
   if (!bound || !pack_readable(bound, 0xa4) || !boxes ||
       !pack_readable(boxes + (uintptr_t)(uint32_t)slot * 0x20u, 0x20))
@@ -430,8 +440,10 @@ static uint32_t load_pack_bounds(uint32_t param) {
 // bounds-only load: map def +0x18 = typ slot (u32, inline for a count of 1), +0x26 = 1, typ def
 // +0x10 |= 8. The bounds-only load then creates an interior proxy per CMloInstanceDef (contentFlags
 // 8), and the interior bounds binder (0x1999500 live) attaches the MLO's .pbn to it.
-static const uintptr_t kInteriorProxyPool = GTAV_LANE_kInteriorProxyPool;  // pool*: +8 data, +0x10 flags, +0x18 size
-static const uintptr_t kInteriorBoundsBinder = GTAV_LANE_kInteriorBoundsBinder;  // (changeset group, 0 = all)
+static const uintptr_t kInteriorProxyPool =
+    GTAV_LANE_kInteriorProxyPool;  // pool*: +8 data, +0x10 flags, +0x18 size
+static const uintptr_t kInteriorBoundsBinder =
+    GTAV_LANE_kInteriorBoundsBinder;  // (changeset group, 0 = all)
 static const uint8_t kInteriorBoundsBinderBytes[] = GTAV_LANE_kInteriorBoundsBinderBytes;
 static uint8_t g_pack_map_bound[GTAV_CUSTOM_PACK_MAP_CAP];  // interior binder ran for this row
 // After the binder the game rebuilds two box-streamer trees (changeset executor 0x1597961..,
@@ -457,7 +469,8 @@ static int pack_box_trees_ok() {
          *(const volatile uintptr_t*)kBoundsBoxStreamer == kBoundsBoxStreamerVtable &&
          ((const volatile uintptr_t*)kMapBoxStreamerVtable)[0x38 / 8] == kMapBoxRebuild &&
          ((const volatile uintptr_t*)kBoundsBoxStreamerVtable)[0x18 / 8] == kBoundsBoxRebuild &&
-         memcmp((const void*)kMapBoxRebuild, kMapBoxRebuildBytes, sizeof(kMapBoxRebuildBytes)) == 0 &&
+         memcmp((const void*)kMapBoxRebuild, kMapBoxRebuildBytes, sizeof(kMapBoxRebuildBytes)) ==
+             0 &&
          memcmp((const void*)kBoundsBoxRebuild, kBoundsBoxRebuildBytes,
                 sizeof(kBoundsBoxRebuildBytes)) == 0;
 }
@@ -503,8 +516,9 @@ static const char* pack_bind_map_dependency(uint32_t row, uintptr_t def) {
     const uint32_t flags = *(const volatile uint16_t*)(typ_def + 0x10);
     const uint32_t archetypes_free = *(const volatile uint32_t*)kArchetypePoolFree;
     if (flags & 0x14u) {
-      pack_world_note("pack map %u stock typ %s slot=%d flags=0x%x status=0x%x not bound (resident)",
-                      (unsigned)row, name, (int)typ_slot, (unsigned)flags, (unsigned)status);
+      pack_world_note(
+          "pack map %u stock typ %s slot=%d flags=0x%x status=0x%x not bound (resident)",
+          (unsigned)row, name, (int)typ_slot, (unsigned)flags, (unsigned)status);
       return nullptr;
     }
     if (!handle && !(status & 0x2000000u)) return "map dependency typ has no streaming file";
@@ -516,7 +530,8 @@ static const char* pack_bind_map_dependency(uint32_t row, uintptr_t def) {
     // raw pointers into the typ's loaded data (rooms, portals, entities), so that data must still
     // be there; load_pack_typ asked the store to keep it (+0x10 |= 0x200).
     const uintptr_t contents = *(const volatile uintptr_t*)typ_def;
-    if (!contents || !pack_readable(contents, 0x18) || !*(const volatile uintptr_t*)(contents + 0x10))
+    if (!contents || !pack_readable(contents, 0x18) ||
+        !*(const volatile uintptr_t*)(contents + 0x10))
       return "interior typ meta freed (keep bit missing); restart GTA and load again";
   }
   if (g_pack.map_interior[row]) {
@@ -542,7 +557,8 @@ static const char* pack_finish_interior(uint32_t row, int32_t slot) {
   typedef void (*BinderFn)(uint32_t);
   uintptr_t data = 0, flags = 0;
   int32_t size = 0, element = 0;
-  if (pack_proxy_pool(&data, &flags, &size, &element) == -1) return "interior proxy pool unreadable";
+  if (pack_proxy_pool(&data, &flags, &size, &element) == -1)
+    return "interior proxy pool unreadable";
   uintptr_t proxy = 0;
   int32_t index = -1;
   for (int32_t i = 0; i < size && !proxy; ++i) {
@@ -555,18 +571,17 @@ static const char* pack_finish_interior(uint32_t row, int32_t slot) {
   }
   if (!proxy) return "no interior proxy (contentFlags 8 / dependency)";
   const uint32_t mlo = *(const volatile uint32_t*)(proxy + 0xc4);
-  pack_world_note("pack map %u interior proxy=%d mlo=0x%08x at (%.1f,%.1f,%.1f) bounds=%d",
-                  (unsigned)row, (int)index, (unsigned)mlo,
-                  (double)*(const volatile float*)(proxy + 0x50),
-                  (double)*(const volatile float*)(proxy + 0x54),
-                  (double)*(const volatile float*)(proxy + 0x58),
-                  (int)*(const volatile int32_t*)(proxy + 0xc));
+  pack_world_note(
+      "pack map %u interior proxy=%d mlo=0x%08x at (%.1f,%.1f,%.1f) bounds=%d", (unsigned)row,
+      (int)index, (unsigned)mlo, (double)*(const volatile float*)(proxy + 0x50),
+      (double)*(const volatile float*)(proxy + 0x54),
+      (double)*(const volatile float*)(proxy + 0x58), (int)*(const volatile int32_t*)(proxy + 0xc));
   int bounds_row = -1;
   for (int b = 0; b < g_pack.bounds_count && bounds_row < 0; ++b) {
     char name[GTAV_CUSTOM_PACK_NAME_MAX];
     snprintf(name, sizeof(name), "%s", g_pack.bounds[b]);
     if (char* dot = strrchr(name, '.')) *dot = '\0';
-    if (pack_joaat(name) == mlo) bounds_row = b;
+    if (gtav_joaat(name) == mlo) bounds_row = b;
   }
   if (bounds_row < 0 || g_pack_map_bound[row]) return nullptr;  // no collision shipped, or done
   if (!(g_pack_bounds_finished & (1u << bounds_row)))
@@ -589,12 +604,14 @@ static const char* pack_finish_interior(uint32_t row, int32_t slot) {
   gtav_worker_klog("GTAVMenu pack interior trees returned");
   const uintptr_t boxes = *(const volatile uintptr_t*)(kBoundsStore + 0xd0);
   const uintptr_t at = boxes + (uintptr_t)(uint32_t)alias * 0x20u;
-  const volatile float* box = boxes && pack_readable(at, 0x20) ? (const volatile float*)at : nullptr;
+  const volatile float* box =
+      boxes && pack_readable(at, 0x20) ? (const volatile float*)at : nullptr;
   const int box_ok = box && box[0] < box[4] && box[1] < box[5] && box[2] < box[6];
-  pack_world_note("pack map %u interior trees rebuilt alias=%d box=(%.0f,%.0f,%.0f)-(%.0f,%.0f,%.0f)",
-                  (unsigned)row, (int)alias, box ? (double)box[0] : 0.0, box ? (double)box[1] : 0.0,
-                  box ? (double)box[2] : 0.0, box ? (double)box[4] : 0.0, box ? (double)box[5] : 0.0,
-                  box ? (double)box[6] : 0.0);
+  pack_world_note(
+      "pack map %u interior trees rebuilt alias=%d box=(%.0f,%.0f,%.0f)-(%.0f,%.0f,%.0f)",
+      (unsigned)row, (int)alias, box ? (double)box[0] : 0.0, box ? (double)box[1] : 0.0,
+      box ? (double)box[2] : 0.0, box ? (double)box[4] : 0.0, box ? (double)box[5] : 0.0,
+      box ? (double)box[6] : 0.0);
   g_pack_interior_proxy = index;
   g_pack_interior_alias = alias;
   g_pack_interior_source = g_pack_bounds_slots[bounds_row];
@@ -604,7 +621,7 @@ static const char* pack_finish_interior(uint32_t row, int32_t slot) {
 // Whether the last bound interior's collision (its alias bounds slot) is resident; 1 when no
 // interior is bound. Holds an interior teleport's freeze (on hardware the alias streamed in ~5 s
 // after the teleport released the player).
-static int pack_interior_collision_ready() {
+int pack_interior_collision_ready() {
   const int32_t alias = g_pack_interior_alias;
   return alias < 0 || (pack_bounds_status(alias) & 3u) == 1u;
 }
@@ -641,7 +658,8 @@ static int pack_interior_wait_scan(uintptr_t inst, uint32_t* set, char* line, si
     const uint32_t slot = *(const volatile uint32_t*)(req + (uintptr_t)i * 8u);
     const unsigned bits = *(const volatile uint16_t*)(req + (uintptr_t)i * 8u + 4u);
     if (slot == UINT32_MAX || (bits & 0x7f00u) == 0x7f00u) continue;
-    const uintptr_t module = *(const volatile uintptr_t*)(modules + (uintptr_t)(bits >> 8 & 0x7fu) * 8u);
+    const uintptr_t module =
+        *(const volatile uintptr_t*)(modules + (uintptr_t)(bits >> 8 & 0x7fu) * 8u);
     if (!module || !pack_readable(module + 8, 4)) continue;
     const uint32_t global = *(const volatile uint32_t*)(module + 8) + slot;
     const uint32_t status = *(const volatile uint32_t*)(infos + (uintptr_t)global * 8u + 4u);
@@ -674,7 +692,8 @@ struct PackInteriorDiagKey {
   uint8_t in_range;
 };
 
-static int pack_interior_diag_key_equal(const PackInteriorDiagKey& a, const PackInteriorDiagKey& b) {
+static int pack_interior_diag_key_equal(const PackInteriorDiagKey& a,
+                                        const PackInteriorDiagKey& b) {
   return a.req == b.req && a.inst == b.inst && a.pending_set == b.pending_set &&
          a.pending == b.pending && a.flags == b.flags && a.rooms == b.rooms &&
          a.alias_state == b.alias_state && a.inst_flags == b.inst_flags && a.state == b.state &&
@@ -691,7 +710,7 @@ static int pack_interior_diag_key_equal(const PackInteriorDiagKey& a, const Pack
 // entering/leaving the range, and as a heartbeat every 600 frames (~10 s) while nothing changes;
 // at most 240 pairs per process (a hardware run lost its state change to the old 20-line cap).
 // Read-only; the ground probe runs only for a logged line.
-__attribute__((unused)) static void pack_interior_diag_tick() {
+__attribute__((unused)) void pack_interior_diag_tick() {
   static const uint32_t kSampleFrames = 15u;
   static const uint32_t kChangeGapFrames = 30u;
   static const uint32_t kHeartbeatFrames = 600u;
@@ -733,8 +752,10 @@ __attribute__((unused)) static void pack_interior_diag_tick() {
   key.flags = *(const volatile uint16_t*)(proxy + 0x14);
   const int32_t alias = g_pack_interior_alias;
   const int32_t source = g_pack_interior_source;
-  const uintptr_t def = *(const volatile uintptr_t*)(kBoundsStore + 0x40) + (uintptr_t)(uint32_t)alias * 0x10u;
-  const uintptr_t state = *(const volatile uintptr_t*)(kBoundsStore + 0xe0) + (uintptr_t)(uint32_t)alias * 2u;
+  const uintptr_t def =
+      *(const volatile uintptr_t*)(kBoundsStore + 0x40) + (uintptr_t)(uint32_t)alias * 0x10u;
+  const uintptr_t state =
+      *(const volatile uintptr_t*)(kBoundsStore + 0xe0) + (uintptr_t)(uint32_t)alias * 2u;
   const uintptr_t bound = pack_readable(def, 8) ? *(const volatile uintptr_t*)def : 0;
   key.alias_state = pack_readable(state, 2) ? *(const volatile uint16_t*)state : 0xffffu;
   key.alias_status = (uint8_t)(pack_bounds_status(alias) & 3u);
@@ -757,23 +778,24 @@ __attribute__((unused)) static void pack_interior_diag_tick() {
   if (reason[0] == 'c') ++changes;
   ++lines;
   float ground = 0.0f;
-  const int grounded = invoke_return<int>(g_n.get_ground_z_for_3d_coord, player.x, player.y, 1500.0f,
-                                          (uint64_t)(uintptr_t)&ground, 0, 0);
+  const int grounded = invoke_return<int>(g_n.get_ground_z_for_3d_coord, player.x, player.y,
+                                          1500.0f, (uint64_t)(uintptr_t)&ground, 0, 0);
   // Heartbeats carry a different tag so they stay klog-only: the pack-notes mirror (klog.c) keeps
   // "GTAVMenu pack ..." lines, and 10 s beats pushed a hardware run's load lines out of its ring.
   const int beat = reason[0] == 'b';
   const char* tag = beat ? "GTAVMenu (beat)" : "GTAVMenu pack";
   char line[416];
-  snprintf(line, sizeof(line),
-           "%s interior diag %s #%u/%u t=%us proxy=%d state=%02x flags=%04x req=%016llx "
-           "inst=%p rooms=%u alias=%d alias_status=%u alias_bound=%p alias_state=%04x src_status=%u "
-           "bounds_insts=%u player=(%.1f,%.1f,%.1f) groundz=%.2f/%d",
-           tag, reason, (unsigned)lines, (unsigned)changes, (unsigned)(frames / 60u), (int)index,
-           (unsigned)key.state, (unsigned)key.flags, (unsigned long long)key.req, (void*)key.inst,
-           (unsigned)key.rooms, (int)alias, (unsigned)key.alias_status, (void*)bound,
-           (unsigned)key.alias_state, (unsigned)key.source_status,
-           (unsigned)*(const volatile uint32_t*)(kBoundsStore + 0x1d8), (double)player.x,
-           (double)player.y, (double)player.z, (double)ground, grounded);
+  snprintf(
+      line, sizeof(line),
+      "%s interior diag %s #%u/%u t=%us proxy=%d state=%02x flags=%04x req=%016llx "
+      "inst=%p rooms=%u alias=%d alias_status=%u alias_bound=%p alias_state=%04x src_status=%u "
+      "bounds_insts=%u player=(%.1f,%.1f,%.1f) groundz=%.2f/%d",
+      tag, reason, (unsigned)lines, (unsigned)changes, (unsigned)(frames / 60u), (int)index,
+      (unsigned)key.state, (unsigned)key.flags, (unsigned long long)key.req, (void*)key.inst,
+      (unsigned)key.rooms, (int)alias, (unsigned)key.alias_status, (void*)bound,
+      (unsigned)key.alias_state, (unsigned)key.source_status,
+      (unsigned)*(const volatile uint32_t*)(kBoundsStore + 0x1d8), (double)player.x,
+      (double)player.y, (double)player.z, (double)ground, grounded);
   gtav_worker_klog(line);
   if (!key.in_range) return;
   uint32_t set = 0;
@@ -789,13 +811,14 @@ __attribute__((unused)) static void pack_interior_diag_tick() {
   }
 }
 
-static uint32_t load_pack_map(uint32_t param) {
+uint32_t load_pack_map(uint32_t param) {
   typedef int32_t (*FindSlotFn)(uintptr_t, const char*);
   typedef void (*RequestObjectFn)(uint32_t, uint32_t);
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_MAP;
   if (g_rpf_index < 0) return unavailable(action, "pack is not registered");
   if (param >= (uint32_t)g_pack.map_count) return unavailable(action, "pack map row out of range");
-  if (g_pack_maps_requested & (1u << param)) return unavailable(action, "pack map row already requested");
+  if (g_pack_maps_requested & (1u << param))
+    return unavailable(action, "pack map row already requested");
   if (!texture_action_is_stable_main_thread())
     return unavailable(action, "pack phase/thread gate refused");
   if (!pack_archives_resident())
@@ -828,7 +851,8 @@ static uint32_t load_pack_map(uint32_t param) {
   g_pack_maps_requested |= 1u << param;
   g_pack_map_slots[param] = slot;
   gtav_worker_klog("GTAVMenu pack map request before");
-  ((RequestObjectFn)kRequestObject)(*(const volatile uint32_t*)(kMapStore + 8) + (uint32_t)slot, 6u);
+  ((RequestObjectFn)kRequestObject)(*(const volatile uint32_t*)(kMapStore + 8) + (uint32_t)slot,
+                                    6u);
   gtav_worker_klog("GTAVMenu pack map request returned");
   char message[GTAV_FEATURE_MESSAGE_LEN];
   snprintf(message, sizeof(message), "pack map %u slot=%d requested status=0x%x", (unsigned)param,
@@ -836,7 +860,7 @@ static uint32_t load_pack_map(uint32_t param) {
   return ok(action, message);
 }
 
-static uint32_t finish_pack_map(uint32_t param) {
+uint32_t finish_pack_map(uint32_t param) {
   typedef void (*EnableIplFn)(int32_t, uint32_t, uint32_t);
   typedef bool (*RemoveObjectFn)(uint32_t);
   typedef void (*RequestObjectFn)(uint32_t, uint32_t);
@@ -853,7 +877,8 @@ static uint32_t finish_pack_map(uint32_t param) {
   const uint32_t status = pack_map_status(slot);
   if ((status & 3u) != 1u) {
     char message[GTAV_FEATURE_MESSAGE_LEN];
-    snprintf(message, sizeof(message), "pack map load pending status=0x%x; retry", (unsigned)status);
+    snprintf(message, sizeof(message), "pack map load pending status=0x%x; retry",
+             (unsigned)status);
     return unavailable(action, message);
   }
   const uintptr_t def = pack_map_def(slot);
@@ -864,7 +889,8 @@ static uint32_t finish_pack_map(uint32_t param) {
   if (g_pack_map_reloaded[param]) {
     // (b) The reload ran with the slot initialised: the contents now carry the entities.
     const uintptr_t contents = *(const volatile uintptr_t*)def;
-    if (!contents || !pack_readable(contents, 0x20)) return unavailable(action, "pack map contents pending; retry");
+    if (!contents || !pack_readable(contents, 0x20))
+      return unavailable(action, "pack map contents pending; retry");
     const uint32_t entities = *(const volatile uint32_t*)(contents + 0x18);
     const uintptr_t array = *(const volatile uintptr_t*)(contents + 0x10);
     if (!entities || !array) return unavailable(action, "pack map entities pending; retry");
@@ -872,7 +898,7 @@ static uint32_t finish_pack_map(uint32_t param) {
     int enabled = 0;
     if (states && pack_readable(states + (uintptr_t)(uint32_t)slot * 2u, 2) &&
         (*(const volatile uint16_t*)(states + (uintptr_t)(uint32_t)slot * 2u) & 0x4u)) {
-      ((EnableIplFn)kMapEnableIpl)(slot, pack_joaat(name), 0u);
+      ((EnableIplFn)kMapEnableIpl)(slot, gtav_joaat(name), 0u);
       enabled = 1;
     }
     float x = 0, y = 0, z = 0;
@@ -903,10 +929,13 @@ static uint32_t finish_pack_map(uint32_t param) {
   pack_world_note("pack map %u bounds (%.0f,%.0f,%.0f)-(%.0f,%.0f,%.0f) ok=%d", (unsigned)param,
                   (double)box[0], (double)box[1], (double)box[2], (double)box[4], (double)box[5],
                   (double)box[6], bounds_ok);
-  if (!bounds_ok) return unavailable(action, "pack map bounds not filled; the store refused the file");
-  if ((status & 0xfffcu) != 0u) return unavailable(action, "pack map slot has other requirement flags");
+  if (!bounds_ok)
+    return unavailable(action, "pack map bounds not filled; the store refused the file");
+  if ((status & 0xfffcu) != 0u)
+    return unavailable(action, "pack map slot has other requirement flags");
   const uint32_t def_flags = *(const volatile uint32_t*)(def + 0x20);
-  if ((def_flags & 0xc00u) == 0x800u) return unavailable(action, "pack map slot already initialised");
+  if ((def_flags & 0xc00u) == 0x800u)
+    return unavailable(action, "pack map slot already initialised");
   if (g_pack.map_interior[param]) {
     if (const char* problem = pack_finish_interior(param, slot)) {
       if (strncmp(problem, "retry: ", 7) == 0) return unavailable(action, problem + 7);
@@ -935,7 +964,8 @@ static uint32_t finish_pack_map(uint32_t param) {
   ((RequestObjectFn)kRequestObject)(global, 7u);
   gtav_worker_klog("GTAVMenu pack map reload returned");
   char message[GTAV_FEATURE_MESSAGE_LEN];
-  snprintf(message, sizeof(message), "pack map %u initialised state 0x%x->0x%x; reload pending; retry",
-           (unsigned)param, (unsigned)old_state, (unsigned)*state);
+  snprintf(message, sizeof(message),
+           "pack map %u initialised state 0x%x->0x%x; reload pending; retry", (unsigned)param,
+           (unsigned)old_state, (unsigned)*state);
   return unavailable(action, message);
 }

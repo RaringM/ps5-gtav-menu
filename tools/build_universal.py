@@ -10,7 +10,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from gtavmenu_tools.target_profile import load_manifest, sha256_file
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools.target_profile import load_manifest, sha256_file  # noqa: E402
 
 try:
     from tools.generate_loader_profiles import ROOT, SUPPORTED_TARGETS, generate, write_changed
@@ -44,7 +48,9 @@ def make_environment() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if key not in STRIPPED_ENVIRONMENT}
 
 
-def build_config(registry: dict, registry_path: Path, delivery: str, *, boot_pools: int = 1) -> dict:
+def build_config(
+    registry: dict, registry_path: Path, delivery: str, *, boot_pools: int = 1, pretend_locked: int = 0
+) -> dict:
     worker_config = json.loads(Path(registry["supportedTargets"][0]["workerBuildConfig"]["path"]).read_text())
     return {
         "schemaVersion": 1,
@@ -63,6 +69,7 @@ def build_config(registry: dict, registry_path: Path, delivery: str, *, boot_poo
         "verify_writes": 1,
         "native_pins": 1,
         "boot_pools": boot_pools,
+        "pretend_locked": pretend_locked,
         "registrySha256": sha256_file(registry_path),
         "inventorySha256": registry["inventorySha256"],
         "compilerVersion": worker_config["compilerVersion"],
@@ -81,7 +88,12 @@ def main() -> int:
     parser.add_argument(
         "--boot-pools", type=int, choices=(0, 1), default=1, help="apply each enabled row's boot-pool profile"
     )
+    parser.add_argument(
+        "--pretend-locked", type=int, choices=(0, 1), default=0, help="treat the game's code as locked on any firmware"
+    )
     args = parser.parse_args()
+    if args.package and args.pretend_locked:
+        parser.error("--package requires --pretend-locked 0; a loader that pretends is diagnostic only")
     if args.package and not args.boot_pools:
         parser.error("--package requires --boot-pools 1; a stock-pool loader is diagnostic only")
     build_dir = args.build_dir.resolve()
@@ -117,7 +129,13 @@ def main() -> int:
         registry = generate(ROOT, build_dir, output)
         for delivery in args.deliveries:
             directory = output / delivery
-            config = build_config(registry, output / "registry.json", delivery, boot_pools=args.boot_pools)
+            config = build_config(
+                registry,
+                output / "registry.json",
+                delivery,
+                boot_pools=args.boot_pools,
+                pretend_locked=args.pretend_locked,
+            )
             write_changed(directory / "build-config.json", json.dumps(config, indent=2, sort_keys=True) + "\n")
             write_changed(
                 directory / "universal_identity.h",
@@ -139,6 +157,7 @@ def main() -> int:
                     f"ETAHEN_PLUGIN_VERSION={args.eta_version}",
                     f"ETAHEN_RUNTIME_VERSION={args.eta_version}",
                     f"UNIVERSAL_BOOT_POOLS={args.boot_pools}",
+                    f"UNIVERSAL_PRETEND_LOCKED={args.pretend_locked}",
                     "_universal-link",
                 ],
                 cwd=ROOT,

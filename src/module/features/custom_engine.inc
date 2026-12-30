@@ -1,37 +1,25 @@
-// Source fragment of features.cpp, textually included before custom_device.inc and custom_rpf.inc.
+// Source fragment of custom_packs.cpp, textually included before custom_rpf.inc.
 //
-// Shared engine layer of the custom-asset lanes (PPSA04264 01.010.002, live = normalized ELF address
-// + 0x400000; every address is verified against the running image before use): the engine file
-// device (GetDevice and the local device's vtable slots), the asset-phase / texture-registry gate
-// every main-thread pack step requires, and the virtual-query / direct-memory helpers the pack lane
-// uses for its never-freed buffers. Moved verbatim from custom_device.inc (P1 lane).
-
-// Only the runtime pack lane (CUSTOM_PACKS) uses it since the P1 lane retired.
+// Shared engine layer of the runtime pack lane (CUSTOM_PACKS): the engine file device (GetDevice
+// and the local device's vtable slots), the asset-phase / texture-registry gate every main-thread
+// pack step requires, and the virtual-query / direct-memory helpers the pack lane uses for its
+// never-freed buffers. Addresses come from the target's custom-lane header (live = normalized ELF
+// address + 0x400000) and are checked against the running image before use.
 #if GTAV_MENU_ENABLE_CUSTOM_PACKS && GTAV_MENU_CUSTOM_PACK_ENGINE
 
-#if defined(__ORBIS__)
-#define PACK_STORE_SLOTS_OFFSET 0x38u
-#define PACK_STORE_FLAGS_OFFSET 0x40u
-#define PACK_STORE_SIZE_OFFSET 0x48u
-#define PACK_STORE_STRIDE_OFFSET 0x4cu
-#define PACK_STORE_FIRST_FREE_OFFSET 0x50u
-#define PACK_STORE_USED_OFFSET 0x58u
-#define PACK_STORE_MAP_NODES_OFFSET 0x70u
-#define PACK_STORE_MAP_HEADS_OFFSET 0x78u
-#define PACK_STORE_MAP_COUNT_OFFSET 0x80u
-#else
-#define PACK_STORE_SLOTS_OFFSET 0x40u
-#define PACK_STORE_FLAGS_OFFSET 0x48u
-#define PACK_STORE_SIZE_OFFSET 0x50u
-#define PACK_STORE_STRIDE_OFFSET 0x54u
-#define PACK_STORE_FIRST_FREE_OFFSET 0x58u
-#define PACK_STORE_USED_OFFSET 0x60u
-#define PACK_STORE_MAP_NODES_OFFSET 0x78u
-#define PACK_STORE_MAP_HEADS_OFFSET 0x80u
-#define PACK_STORE_MAP_COUNT_OFFSET 0x88u
-#endif
+// Asset store fields, from the target's lane (1.57 has each 8 bytes before the PS5 builds').
+#define PACK_STORE_SLOTS_OFFSET GTAV_LANE_kStoreSlotsOffset
+#define PACK_STORE_FLAGS_OFFSET GTAV_LANE_kStoreFlagsOffset
+#define PACK_STORE_SIZE_OFFSET GTAV_LANE_kStoreSizeOffset
+#define PACK_STORE_STRIDE_OFFSET GTAV_LANE_kStoreStrideOffset
+#define PACK_STORE_FIRST_FREE_OFFSET GTAV_LANE_kStoreFirstFreeOffset
+#define PACK_STORE_USED_OFFSET GTAV_LANE_kStoreUsedOffset
+#define PACK_STORE_MAP_NODES_OFFSET GTAV_LANE_kStoreMapNodesOffset
+#define PACK_STORE_MAP_HEADS_OFFSET GTAV_LANE_kStoreMapHeadsOffset
+#define PACK_STORE_MAP_COUNT_OFFSET GTAV_LANE_kStoreMapCountOffset
 
-static const uintptr_t kFiDeviceGetDevice = GTAV_LANE_kFiDeviceGetDevice;  // GetDevice(path, readOnly)
+static const uintptr_t kFiDeviceGetDevice =
+    GTAV_LANE_kFiDeviceGetDevice;  // GetDevice(path, readOnly)
 static const uintptr_t kFiLocalVtable = GTAV_LANE_kFiLocalVtable;
 static const int kFiSlotOpen = 2;
 static const int kFiSlotRead = 7;
@@ -131,7 +119,7 @@ typedef struct {
 
 #if defined(__PROSPERO__)
 extern "C" int sceKernelVirtualQuery(const void* address, int flags, GtavLooseVqInfo* info,
-                                      size_t info_size);
+                                     size_t info_size);
 extern "C" size_t sceKernelGetDirectMemorySize(void);
 extern "C" int sceKernelAllocateDirectMemory(off_t search_start, off_t search_end, size_t len,
                                              size_t alignment, int memory_type, off_t* phys_out);

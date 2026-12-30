@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Weapon route of convert_pc_drawable.py with the retail tint mechanism (weapon-conversion.md "Weapon tints").
+"""Weapon route of convert_pc_drawable.py with the retail tint mechanism.
 
 Retail PS5 weapons draw their body with weapon_normal_spec_detail_palette (the knife: weapon_normal_spec_cutout_palette):
 the diffuse texture is a bright grey detail map whose alpha picks a column of the DiffuseTexPal palette texture
@@ -34,6 +34,7 @@ if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
 
 import convert_pc_drawable as cpd  # noqa: E402
 from gtavmenu_tools.asset_formats import AssetError, Limits  # noqa: E402
+from gtavmenu_tools.errors import ToolError, exit_on_tool_error  # noqa: E402
 
 PALETTE_SHADER = "weapon_normal_spec_detail_palette"  # every retail gun body (w_sb_smg, w_pi_*, w_ar_*, ...)
 TINT_PALETTE = cpd.WEAPON_TINT_PALETTE  # the .ptd member DiffuseTexPal reads (make_weapon_model_pack.py writes it)
@@ -56,6 +57,17 @@ _VALUE_OPTIONS = {
 }
 
 
+USAGE = """usage: weapon_tint_drawable.py [--no-tints] <convert_pc_drawable.py arguments>
+
+Runs convert_pc_drawable.py with the source's opaque body shaders retargeted to the retail weapon tint
+shader, when the template family has one. --no-tints converts unchanged. For the converter's options run
+convert_pc_drawable.py --help."""
+
+
+class TintError(ToolError):
+    """Converter arguments this tool does not take; main() prints the message and exits 1."""
+
+
 def options(argv: list[str]) -> dict[str, list[str]]:
     """The converter's value options (each name -> its values in order); refuses an unknown or incomplete one."""
     found: dict[str, list[str]] = {}
@@ -68,7 +80,7 @@ def options(argv: list[str]) -> dict[str, list[str]]:
         elif name in ("--no-lights", "--first-carrier"):
             at += 1
         else:
-            raise SystemExit(f"error: weapon_tint_drawable.py does not take {name!r}")
+            raise TintError(f"error: weapon_tint_drawable.py does not take {name!r}")
     return found
 
 
@@ -106,8 +118,12 @@ def record(argv: list[str], substitutes: list[str], line: str) -> None:
     path.write_bytes(cpd.canonical(report))
 
 
+@exit_on_tool_error
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if "-h" in argv or "--help" in argv:
+        print(USAGE)
+        return 0
     off = "--no-tints" in argv
     argv = [a for a in argv if a != "--no-tints"]
     try:

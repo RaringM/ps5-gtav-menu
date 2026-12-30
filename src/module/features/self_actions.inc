@@ -130,4 +130,3 @@ static uint32_t toggle_infinite_ammo() {
   return ok(action,
             g_state.infinite_ammo_enabled ? "infinite ammo enabled" : "infinite ammo disabled");
 }
-

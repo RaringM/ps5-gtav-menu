@@ -19,6 +19,9 @@ plain table (every pack built since TOC-run1) can be read for this.
 A pack copied back from the console after the menu's uninstall holds pack.cfg.uninstalled instead
 of pack.cfg: it is checked as the descriptor (with a warning) and an upload restores it as pack.cfg.
 
+For a PS4 --target, a CARCOLS_FILE row that adds mod kits (<Kits> items) is an error: the PS4 plugin
+cannot grow the game's kit table and refuses the row (carcols_ids.PS4_KIT_REFUSAL).
+
 Carcols ids (gtavmenu_tools.carcols_ids): every mod kit, light and siren id of the pack's CARCOLS_FILE
 rows must lie above the retail ranges (kits 0-613 and 999, lights 0-211, sirens 0-20) and below the
 append value, and appear once across the pack and every --against pack (the first loaded item with an
@@ -72,14 +75,25 @@ import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
 
-from gtavmenu_tools import carcols_ids, engine_caps, pack_archetypes, ps4_resource_checks, rpf7, runtime_pack
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:  # `python3 -I` drops the script directory
+    sys.path.insert(0, str(_HERE))
+
+from gtavmenu_tools import (  # noqa: E402
+    carcols_ids,
+    engine_caps,
+    pack_archetypes,
+    ps4_resource_checks,
+    rpf7,
+    runtime_pack,
+)
 
 PED_MEMBERS = (".pft", ".pdd", ".ptd", ".pmt")
 PROPS_MEMBERS = (".pdd", ".ptd")
 
 
 def check(
-    pack_dir: Path, against: Sequence[Path] = (), target: str | None = None
+    pack_dir: Path, against: Sequence[Path] = (), target: str | None = None, *, capacity_mode: str | None = None
 ) -> tuple[runtime_pack.RuntimePack | None, list[str], list[str]]:
     """The parsed pack, errors and warnings for `pack_dir`, alone and merged with every `against`
     pack; engine tables and stores are checked against `target`'s baseline (None: the strictest)."""
@@ -96,8 +110,9 @@ def check(
             dirs.append((other_dir, other))
     if pack is not None and not errors:
         errors += carcols_problems([*dirs, (pack_dir, pack)])
-        errors += engine_problems([*dirs, (pack_dir, pack)], target)
-        store_errors, store_warnings, _ = store_report([*dirs, (pack_dir, pack)], target)
+        errors += ps4_kit_problems([*dirs, (pack_dir, pack)], target)
+        errors += engine_problems([*dirs, (pack_dir, pack)], target, capacity_mode=capacity_mode)
+        store_errors, store_warnings, _ = store_report([*dirs, (pack_dir, pack)], target, capacity_mode=capacity_mode)
         errors += store_errors
         warnings += store_warnings
         ped_errors, ped_warnings = ped_problems(pack_dir, pack)
@@ -139,6 +154,21 @@ def carcols_problems(packs: Sequence[tuple[Path, runtime_pack.RuntimePack]]) -> 
     return errors + [f"carcols: {p}" for p in carcols_ids.problems(rows)]
 
 
+def ps4_kit_problems(packs: Sequence[tuple[Path, runtime_pack.RuntimePack]], target: str | None) -> list[str]:
+    """For a PS4 target: carcols rows that add mod kits, which the PS4 plugin refuses (carcols_ids)."""
+    if engine_caps.canonical_target(target) not in carcols_ids.PS4_TARGETS:
+        return []
+    rows = []
+    for directory, pack in packs:
+        for row in pack.data:
+            if row.type == carcols_ids.CARCOLS:
+                try:
+                    rows.append((pack.pack_id, row.file, (directory / "resources" / row.file).read_bytes()))
+                except OSError:
+                    continue  # carcols_problems names the unreadable file
+    return [f"carcols: {p}" for p in carcols_ids.ps4_kit_problems(rows)]
+
+
 def pack_tables(directory: Path, pack: runtime_pack.RuntimePack) -> tuple[dict[str, int], list[str]]:
     """({engine table: slots}, errors) the pack's data rows take (engine_caps.pack_usage)."""
     data, errors = [], []
@@ -156,14 +186,19 @@ def pack_tables(directory: Path, pack: runtime_pack.RuntimePack) -> tuple[dict[s
     return usage, errors + usage_errors
 
 
-def engine_problems(packs: Sequence[tuple[Path, runtime_pack.RuntimePack]], target: str | None = None) -> list[str]:
+def engine_problems(
+    packs: Sequence[tuple[Path, runtime_pack.RuntimePack]],
+    target: str | None = None,
+    *,
+    capacity_mode: str | None = None,
+) -> list[str]:
     """Fixed engine tables the (directory, pack) list loaded together would overfill (engine_caps)."""
     usages, errors = [], []
     for directory, pack in packs:
         usage, pack_errors = pack_tables(directory, pack)
         usages.append((pack.pack_id, usage))
         errors += pack_errors
-    return errors + [f"engine table: {p}" for p in engine_caps.problems(usages, target)]
+    return errors + [f"engine table: {p}" for p in engine_caps.problems(usages, target, capacity_mode=capacity_mode)]
 
 
 def archive_members(directory: Path, pack: runtime_pack.RuntimePack) -> tuple[dict[str, int], list[str]]:
@@ -193,7 +228,10 @@ def archive_members(directory: Path, pack: runtime_pack.RuntimePack) -> tuple[di
 
 
 def store_report(
-    packs: Sequence[tuple[Path, runtime_pack.RuntimePack]], target: str | None = None
+    packs: Sequence[tuple[Path, runtime_pack.RuntimePack]],
+    target: str | None = None,
+    *,
+    capacity_mode: str | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
     """(errors, warnings, notes): the asset stores the (directory, pack) list loaded together would
     need more fresh-process free slots of than `target` has (engine_caps.store_problems); a note per
@@ -207,7 +245,7 @@ def store_report(
         warnings += [f"{directory}: {w}" for w in member_warnings]
         listed = ", ".join(f"{n} {store}" for store, n in need.items() if n)
         notes.append(f"{pack.pack_id} store needs: {listed or 'none'} (the set adds each store's margin)")
-    errors = [f"engine store: {p}" for p in engine_caps.store_problems(needs, target)]
+    errors = [f"engine store: {p}" for p in engine_caps.store_problems(needs, target, capacity_mode=capacity_mode)]
     return errors, warnings, notes
 
 
@@ -318,17 +356,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="STEM",
         help="game version whose engine baseline to check against (default: $GTAV_TARGET, else the strictest known)",
     )
+    parser.add_argument(
+        "--capacity-mode",
+        choices=engine_caps.CAPACITY_MODES,
+        help="offline budget assumption; unknown uses stock fallback. Requires --target; default preserves configured policy",
+    )
     args = parser.parse_args(argv)
     try:
         target = engine_caps.canonical_target(args.target)
+        capacity_note = engine_caps.capacity_note(args.target, args.capacity_mode)
     except ValueError as exc:
         parser.error(str(exc))
-    pack, errors, warnings = check(args.pack, args.against, target)
+    if capacity_note:
+        print(f"note: {capacity_note}")
+    planning_target = target if args.capacity_mode is None else args.target
+    pack, errors, warnings = check(args.pack, args.against, planning_target, capacity_mode=args.capacity_mode)
     if not errors and pack is not None:
         print(f"note: Manage Packs shows: {runtime_pack.about_line(pack)}")
         print(f"note: engine baseline: {target or engine_caps.STRICTEST + ' known per table and store'}")
         others = [(d, p) for d in args.against for p in [runtime_pack.check_directory(d)[0]] if p is not None]
-        for note in store_report([*others, (args.pack, pack)], target)[2]:
+        for note in store_report([*others, (args.pack, pack)], planning_target, capacity_mode=args.capacity_mode)[2]:
             print(f"note: {note}")
         notes, archetype_warnings = archetype_report(args.pack, args.against)
         warnings += archetype_warnings

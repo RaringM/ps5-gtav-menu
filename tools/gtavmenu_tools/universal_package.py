@@ -18,11 +18,12 @@ from gtavmenu_tools.etahen import (
     validate_metadata,
 )
 from gtavmenu_tools.onionhen import inspect_plugin_bytes
+from gtavmenu_tools.release_targets import universal_targets
 from gtavmenu_tools.target_profile import validate_manifest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# Registry order is part of the inventory identity; append new targets at the end.
-TARGETS = ("ppsa04264-01.005.000", "ppsa04264-01.010.002", "ppsa04263-01.010.002", "ppsa04264-01.011.001")
+# Registry order is part of the inventory identity: data/targets/*.json `release.order`.
+TARGETS = universal_targets()
 LAYOUTS = {
     "standalone": {"gtav-menu-daemon.elf": "daemon", "README.md": "documentation"},
     "onionhen": {"GTAV00001.elf": "onionhen-plugin", "README.md": "documentation"},
@@ -66,6 +67,10 @@ def expected_contract(manifest: dict) -> dict:
         raise UniversalPackageError(f"boot-pool contract is not reviewed: {exc}") from exc
     return {
         "loader": {key: manifest["loader"][key] for key in loader_keys},
+        "scriptRun": {
+            key: manifest["loader"]["scriptRun"][key]
+            for key in ("vtable", "entries", "baseVtable", "baseEntries", "threadStateOffset", "threadHandlerOffset")
+        },
         "text": {key: manifest["liveMapping"]["text"][key] for key in ("liveStart", "liveEnd")},
         "renderPhase": {
             key: manifest["renderPhase"][key]

@@ -59,6 +59,8 @@ typedef struct GtavRenderPhaseProfile {
   uint32_t task_id;
   uintptr_t original;
   GtavRenderPhaseFingerprint fingerprints[4];
+  // The game's code cannot be read: check only the data that points at it.
+  int code_locked;
 } GtavRenderPhaseProfile;
 
 typedef struct GtavRenderPhaseDiscovery {

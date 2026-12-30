@@ -1,6 +1,6 @@
 // Vehicle-spawner image preview: stream the highlighted vehicle's preview texture dict
 //
-// Source fragment of features.cpp, textually included inside its anonymous namespace --
+// Source fragment of features.cpp, textually included inside namespace gtavmenu::features --
 // these stay file-local statics sharing g_n / the invoke helpers. Not a standalone TU.
 //
 // A vehicle's preview thumbnail lives in a streamed texture dictionary; we DRAW_SPRITE a named
@@ -79,8 +79,8 @@ static int preview_publish_target(void) {
   target->generation = ++g_preview_target_generation;
   preview_copy(target->dict, sizeof(target->dict), g_preview_worker_dict);
   preview_copy(target->texture, sizeof(target->texture), g_preview_worker_texture);
-  __atomic_store_n(&g_preview_target_token,
-                   (target->generation << 8u) | (uint64_t)(candidate + 1u), __ATOMIC_RELEASE);
+  __atomic_store_n(&g_preview_target_token, (target->generation << 8u) | (uint64_t)(candidate + 1u),
+                   __ATOMIC_RELEASE);
   g_preview_worker_generation = target->generation;
   return 0;
 }
@@ -149,8 +149,7 @@ extern "C" void gtav_features_preview_set_target(const char* dict, const char* t
   // released; otherwise leaving the vehicle row could permanently pin its texture dictionary.
   static uint32_t calls;
   if (!changed && (calls++ % 6u) != 0u) return;
-  if (gtav_frame_hook_is_active())
-    gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_PREVIEW_TXD, 0);
+  if (gtav_frame_hook_is_active()) gtav_frame_hook_enqueue(GTAV_NATIVE_SHELL_ACTION_PREVIEW_TXD, 0);
 #else
   (void)dict;
   (void)texture;
@@ -225,11 +224,7 @@ extern "C" void gtav_features_preview_phase_published(uint64_t generation, const
 // GET_TEXTURE_RESOLUTION(dict, texture) -> scrVector {width, height, 0}. Returns 0x0 when the
 // texture is absent from the (loaded) dict. Reads returns[0]/[1] as floats, mirroring
 // invoke_vector (the scrVector lands one float per padded 8-byte return slot). Game-thread only.
-struct PreviewRes {
-  float w;
-  float h;
-};
-static PreviewRes query_texture_resolution(const char* dict, const char* texture) {
+PreviewRes query_texture_resolution(const char* dict, const char* texture) {
   PreviewRes r = {0.0f, 0.0f};
   if (!g_n.get_texture_resolution || !dict || !dict[0] || !texture || !texture[0]) return r;
   gtavmenu::NativeCallContext ctx;
@@ -270,8 +265,7 @@ static void run_preview_txd_job(void) {
       for (uint32_t attempt = 0; attempt < 2u; ++attempt) {
         const uint64_t before = __atomic_load_n(&g_preview_phase_seq, __ATOMIC_ACQUIRE);
         if (before & 1u) continue;
-        phase_generation =
-            __atomic_load_n(&g_preview_phase_generation, __ATOMIC_RELAXED);
+        phase_generation = __atomic_load_n(&g_preview_phase_generation, __ATOMIC_RELAXED);
         phase_hash = __atomic_load_n(&g_preview_phase_dict_hash, __ATOMIC_RELAXED);
         const uint64_t after = __atomic_load_n(&g_preview_phase_seq, __ATOMIC_ACQUIRE);
         if (before == after) {
@@ -328,8 +322,8 @@ static void run_preview_txd_job(void) {
   }
   static char last_diag[112];
   char diag[112];
-  snprintf(diag, sizeof(diag), "dict=%s tex=%s loaded=%u res=%ux%u", streamed,
-           target->texture, (unsigned)(loaded ? 1u : 0u), (unsigned)rw, (unsigned)rh);
+  snprintf(diag, sizeof(diag), "dict=%s tex=%s loaded=%u res=%ux%u", streamed, target->texture,
+           (unsigned)(loaded ? 1u : 0u), (unsigned)rw, (unsigned)rh);
   if (strncmp(diag, last_diag, sizeof(last_diag)) != 0) {
     snprintf(last_diag, sizeof(last_diag), "%s", diag);
     gtav_status_eventf(GTAV_MENU_EVENT_NATIVE_BRIDGE, "preview txd %s", diag);

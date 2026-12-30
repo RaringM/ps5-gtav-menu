@@ -14,3 +14,8 @@ def parse_int(value: str | int | None, default: int = 0) -> int:
     if isinstance(value, int):
         return value
     return int(str(value), 0)
+
+
+def c_string(raw: bytes) -> str:
+    """The text of a NUL-terminated byte field, decoded as UTF-8 with invalid bytes replaced."""
+    return raw.split(b"\0", 1)[0].decode("utf-8", "replace")

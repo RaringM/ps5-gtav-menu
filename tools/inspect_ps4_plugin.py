@@ -228,14 +228,14 @@ def validate(elf: Path, prx: Path, target_manifest: Path, toolchain: Path | None
     }
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--prx", required=True, type=Path)
     parser.add_argument("--target-manifest", required=True, type=Path)
     parser.add_argument("--toolchain", type=Path, help="the OpenOrbis toolchain root, to fingerprint it")
     parser.add_argument("--output", type=Path, help="write validation JSON here as well as stdout")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         report = validate(args.elf, args.prx, args.target_manifest, args.toolchain)
     except (OSError, ValueError, json.JSONDecodeError, ValidationError) as exc:

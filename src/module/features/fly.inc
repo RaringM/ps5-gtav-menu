@@ -126,12 +126,14 @@ static void fly_game_thread_tick(void) {
   // Read camera-relative throttle. The horizontal stick drives flight whether or not the menu is
   // open (the menu navigates with the D-pad + face buttons only, never the movement stick), so you
   // can fly while browsing; hold nothing to hover in place. Vertical (up/down) rides R1/L1
-  // (ASCEND/DESCEND) in BOTH states -- unlike Jump=Cross (the menu SELECT, hidden from the game when
-  // open) -- so full 6-DOF flight works menu-open; Jump/Duck stay as an extra menu-closed binding.
-  // The consumed controls are always suppressed so the ped/vehicle doesn't fight the velocity.
+  // (ASCEND/DESCEND) in BOTH states -- unlike Jump=Cross (the menu SELECT, hidden from the game
+  // when open) -- so full 6-DOF flight works menu-open; Jump/Duck stay as an extra menu-closed
+  // binding. The consumed controls are always suppressed so the ped/vehicle doesn't fight the
+  // velocity.
   float fwd_in = -noclip_axis(GTAV_NOCLIP_INPUT_MOVE_UD);
   float side_in = noclip_axis(GTAV_NOCLIP_INPUT_MOVE_LR);
-  float up_in = (float)(noclip_ctrl(GTAV_NOCLIP_INPUT_ASCEND) - noclip_ctrl(GTAV_NOCLIP_INPUT_DESCEND));
+  float up_in =
+      (float)(noclip_ctrl(GTAV_NOCLIP_INPUT_ASCEND) - noclip_ctrl(GTAV_NOCLIP_INPUT_DESCEND));
   if (fwd_in == 0.0f) {
     fwd_in =
         (float)(noclip_ctrl(GTAV_NOCLIP_INPUT_MOVE_UP) - noclip_ctrl(GTAV_NOCLIP_INPUT_MOVE_DOWN));
@@ -146,11 +148,11 @@ static void fly_game_thread_tick(void) {
   if (up_in > 1.0f) up_in = 1.0f;
   if (up_in < -1.0f) up_in = -1.0f;
   if (g_n.disable_control_action) {
-    static const int kSuppress[] = {GTAV_NOCLIP_INPUT_MOVE_LR,    GTAV_NOCLIP_INPUT_MOVE_UD,
-                                    GTAV_NOCLIP_INPUT_MOVE_UP,     GTAV_NOCLIP_INPUT_MOVE_DOWN,
-                                    GTAV_NOCLIP_INPUT_MOVE_LEFT,   GTAV_NOCLIP_INPUT_MOVE_RIGHT,
-                                    GTAV_NOCLIP_INPUT_JUMP,        GTAV_NOCLIP_INPUT_DUCK,
-                                    GTAV_NOCLIP_INPUT_ASCEND,      GTAV_NOCLIP_INPUT_DESCEND};
+    static const int kSuppress[] = {GTAV_NOCLIP_INPUT_MOVE_LR,   GTAV_NOCLIP_INPUT_MOVE_UD,
+                                    GTAV_NOCLIP_INPUT_MOVE_UP,   GTAV_NOCLIP_INPUT_MOVE_DOWN,
+                                    GTAV_NOCLIP_INPUT_MOVE_LEFT, GTAV_NOCLIP_INPUT_MOVE_RIGHT,
+                                    GTAV_NOCLIP_INPUT_JUMP,      GTAV_NOCLIP_INPUT_DUCK,
+                                    GTAV_NOCLIP_INPUT_ASCEND,    GTAV_NOCLIP_INPUT_DESCEND};
     for (unsigned i = 0; i < sizeof(kSuppress) / sizeof(kSuppress[0]); ++i) {
       invoke_void(g_n.disable_control_action, 0, kSuppress[i], 1);
     }
@@ -179,9 +181,9 @@ static void fly_game_thread_tick(void) {
 }
 #endif  // GTAV_MENU_ENABLE_FRAME_HOOK
 
-// Worker-side cyclers, pick then apply (mode_pick_step): Left/Right stage a mode, Cross makes it the
-// live value the game-thread driver reads. A non-Off mode is refused until the frame hook is live
-// (the velocity/camera natives run on that tick), mirroring toggle_noclip() /
+// Worker-side cyclers, pick then apply (mode_pick_step): Left/Right stage a mode, Cross makes it
+// the live value the game-thread driver reads. A non-Off mode is refused until the frame hook is
+// live (the velocity/camera natives run on that tick), mirroring toggle_noclip() /
 // cycle_autopilot_mode().
 static ModePick g_fly_pick;
 static ModePick g_vehicle_fly_pick;

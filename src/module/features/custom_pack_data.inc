@@ -1,4 +1,4 @@
-// Source fragment of features.cpp, textually included by custom_rpf.inc inside the
+// Source fragment of custom_packs.cpp, textually included by custom_rpf.inc inside the
 // CUSTOM_PACKS branch of the runtime pack lane, in the engine lane only (PS5, PS4).
 //
 // Pack data files: pinned LoadDataFile mounters, loose-entry fill and the parser pump.
@@ -49,60 +49,70 @@ static const struct {
     {GTAV_CUSTOM_PACK_DATA_VEHICLE_LAYOUTS, GTAV_LANE_kMounter_vehicle_layouts_iface,
      GTAV_LANE_kMounter_vehicle_layouts_vtable, GTAV_LANE_kMounter_vehicle_layouts_load,
      PACK_VEHICLE_DATA_SYNC, nullptr, nullptr, GTAV_LANE_kMounter_vehicle_layouts_pin},
-    // The mounters below exist where the target's lane pins them.
+// The mounters below exist where the target's lane pins them.
 #ifdef GTAV_LANE_kMounter_ped_metadata_iface
     // Shared ped mounter (types 20/21/51/53/55/71), dispatching on DataFile+0x90.
-    {GTAV_CUSTOM_PACK_DATA_PED_METADATA, GTAV_LANE_kMounter_ped_metadata_iface, GTAV_LANE_kMounter_ped_metadata_vtable, GTAV_LANE_kMounter_ped_metadata_load, 1, "Name", nullptr,
-     GTAV_LANE_kMounter_ped_metadata_pin},
+    {GTAV_CUSTOM_PACK_DATA_PED_METADATA, GTAV_LANE_kMounter_ped_metadata_iface,
+     GTAV_LANE_kMounter_ped_metadata_vtable, GTAV_LANE_kMounter_ped_metadata_load, 1, "Name",
+     nullptr, GTAV_LANE_kMounter_ped_metadata_pin},
 #endif
 #ifdef GTAV_LANE_kMounter_weapon_metadata_iface
     // Weapon models (sync; 0x15ba760 normalized adds each InitData by name, no name or capacity
     // check). Rows load in descriptor order: list this row before the weapons.meta using it.
-    {GTAV_CUSTOM_PACK_DATA_WEAPON_METADATA, GTAV_LANE_kMounter_weapon_metadata_iface, GTAV_LANE_kMounter_weapon_metadata_vtable, GTAV_LANE_kMounter_weapon_metadata_load, 1, "modelName", nullptr,
-     GTAV_LANE_kMounter_weapon_metadata_pin},
+    {GTAV_CUSTOM_PACK_DATA_WEAPON_METADATA, GTAV_LANE_kMounter_weapon_metadata_iface,
+     GTAV_LANE_kMounter_weapon_metadata_vtable, GTAV_LANE_kMounter_weapon_metadata_load, 1,
+     "modelName", nullptr, GTAV_LANE_kMounter_weapon_metadata_pin},
 #endif
 #ifdef GTAV_LANE_kMounter_weaponinfo_iface
-    {GTAV_CUSTOM_PACK_DATA_WEAPONINFO, GTAV_LANE_kMounter_weaponinfo_iface, GTAV_LANE_kMounter_weaponinfo_vtable, GTAV_LANE_kMounter_weaponinfo_load, 0, "Name", "<Item type=\"CWeaponInfo\">",
-     GTAV_LANE_kMounter_weaponinfo_pin},
+    {GTAV_CUSTOM_PACK_DATA_WEAPONINFO, GTAV_LANE_kMounter_weaponinfo_iface,
+     GTAV_LANE_kMounter_weaponinfo_vtable, GTAV_LANE_kMounter_weaponinfo_load, 0, "Name",
+     "<Item type=\"CWeaponInfo\">", GTAV_LANE_kMounter_weaponinfo_pin},
 #endif
 #ifdef GTAV_LANE_kMounter_weaponcomponentsinfo_iface
     // Weapon components (queued): one <Name> per `<Item type="...Info">` (the Infos), not the
     // `...Data">` items (reload/swap data, named and referenced by ref= only).
-    {GTAV_CUSTOM_PACK_DATA_WEAPONCOMPONENTSINFO, GTAV_LANE_kMounter_weaponcomponentsinfo_iface, GTAV_LANE_kMounter_weaponcomponentsinfo_vtable, GTAV_LANE_kMounter_weaponcomponentsinfo_load, 0, "Name", "Info\">",
-     GTAV_LANE_kMounter_weaponcomponentsinfo_pin},
+    {GTAV_CUSTOM_PACK_DATA_WEAPONCOMPONENTSINFO, GTAV_LANE_kMounter_weaponcomponentsinfo_iface,
+     GTAV_LANE_kMounter_weaponcomponentsinfo_vtable, GTAV_LANE_kMounter_weaponcomponentsinfo_load,
+     0, "Name", "Info\">", GTAV_LANE_kMounter_weaponcomponentsinfo_pin},
 #endif
 #ifdef GTAV_LANE_kMounter_weapon_animations_iface
-    {GTAV_CUSTOM_PACK_DATA_WEAPON_ANIMATIONS, GTAV_LANE_kMounter_weapon_animations_iface, GTAV_LANE_kMounter_weapon_animations_vtable, GTAV_LANE_kMounter_weapon_animations_load, 0, nullptr, nullptr,
-     GTAV_LANE_kMounter_weapon_animations_pin},
+    {GTAV_CUSTOM_PACK_DATA_WEAPON_ANIMATIONS, GTAV_LANE_kMounter_weapon_animations_iface,
+     GTAV_LANE_kMounter_weapon_animations_vtable, GTAV_LANE_kMounter_weapon_animations_load, 0,
+     nullptr, nullptr, GTAV_LANE_kMounter_weapon_animations_pin},
 #endif
 #ifdef GTAV_LANE_kMounter_shop_ped_apparel_iface
     // Clothing for an existing ped: the shared apparel mounter (134/137/149/150, `mov ecx,-134` +
     // df+0x90) queues one parse; pack_apparel_gate pins the 137 case and its post-parse step.
-    {GTAV_CUSTOM_PACK_DATA_SHOP_PED_APPAREL, GTAV_LANE_kMounter_shop_ped_apparel_iface, GTAV_LANE_kMounter_shop_ped_apparel_vtable, GTAV_LANE_kMounter_shop_ped_apparel_load, 0, nullptr, nullptr,
-     GTAV_LANE_kMounter_shop_ped_apparel_pin},
+    {GTAV_CUSTOM_PACK_DATA_SHOP_PED_APPAREL, GTAV_LANE_kMounter_shop_ped_apparel_iface,
+     GTAV_LANE_kMounter_shop_ped_apparel_vtable, GTAV_LANE_kMounter_shop_ped_apparel_load, 0,
+     nullptr, nullptr, GTAV_LANE_kMounter_shop_ped_apparel_pin},
 #endif
 #ifdef GTAV_LANE_kMounter_timecyclemod_iface
     // Timecycle modifiers (sync; 0x31678d0 normalized appends every <modifier name=...>). Names
     // come from pack_tc_modifier_names (an attribute, not element text), so `names` is nullptr.
-    {GTAV_CUSTOM_PACK_DATA_TIMECYCLEMOD, GTAV_LANE_kMounter_timecyclemod_iface, GTAV_LANE_kMounter_timecyclemod_vtable, GTAV_LANE_kMounter_timecyclemod_load, 1, nullptr, nullptr,
-     GTAV_LANE_kMounter_timecyclemod_pin},
+    {GTAV_CUSTOM_PACK_DATA_TIMECYCLEMOD, GTAV_LANE_kMounter_timecyclemod_iface,
+     GTAV_LANE_kMounter_timecyclemod_vtable, GTAV_LANE_kMounter_timecyclemod_load, 1, nullptr,
+     nullptr, GTAV_LANE_kMounter_timecyclemod_pin},
 #endif
 #ifdef GTAV_LANE_kMounter_audio_gamedata_iface
     // Audio game-data chunk (sync; the audio metadata mounter shared by types 138-141/143,
     // pack_audio_gate pins the rest). No XML names: pack_audio_verify checks the chunk itself.
-    {GTAV_CUSTOM_PACK_DATA_AUDIO_GAMEDATA, GTAV_LANE_kMounter_audio_gamedata_iface, GTAV_LANE_kMounter_audio_gamedata_vtable, GTAV_LANE_kMounter_audio_gamedata_load, 1, nullptr, nullptr,
-     GTAV_LANE_kMounter_audio_gamedata_pin},
+    {GTAV_CUSTOM_PACK_DATA_AUDIO_GAMEDATA, GTAV_LANE_kMounter_audio_gamedata_iface,
+     GTAV_LANE_kMounter_audio_gamedata_vtable, GTAV_LANE_kMounter_audio_gamedata_load, 1, nullptr,
+     nullptr, GTAV_LANE_kMounter_audio_gamedata_pin},
 #endif
 };
 // vehicles.meta stores: CVehicleModelInfo records come from the archetype factory's block for
 // mapTypeDef 0xf000 ({data, u16 count, u16 capacity}; the handler increments count without a
 // capacity check), and each new model takes one streamed-archetype pool slot (registration is
 // silently skipped when none is free).
-static const uintptr_t kVehicleModelFactory = GTAV_LANE_kVehicleModelFactory;  // buckets +8, u16 bucket count +0x10
+static const uintptr_t kVehicleModelFactory =
+    GTAV_LANE_kVehicleModelFactory;  // buckets +8, u16 bucket count +0x10
 static const uintptr_t kVehicleModelFactoryVtable = GTAV_LANE_kVehicleModelFactoryVtable;
 static const uint32_t kVehicleModelMapTypeDef = GTAV_LANE_kVehicleModelMapTypeDef;
 static const uintptr_t kArchetypePoolFree = GTAV_LANE_kArchetypePoolFree;  // u32
-static const uintptr_t kHandlingCount = GTAV_LANE_kHandlingCount;      // u16 count of the handling atArray
+static const uintptr_t kHandlingCount =
+    GTAV_LANE_kHandlingCount;  // u16 count of the handling atArray
 static int pack_readable(uintptr_t address, size_t bytes) {
 #if defined(__ORBIS__)
   if (!address || !bytes || bytes > UINTPTR_MAX - address) return 0;
@@ -118,7 +128,8 @@ static int pack_readable(uintptr_t address, size_t bytes) {
 // merge grows the mod-kit, lights and sirens arrays by reallocating them, and vehicle mod render
 // data caches raw pointers into the kit arrays. Every pump logs the three {data, count, capacity}
 // triples before and after, so a move is visible in each run.
-static const uintptr_t kVehicleVariationGlobals = GTAV_LANE_kVehicleVariationGlobals;  // CVehicleModelInfoVarGlobal*
+static const uintptr_t kVehicleVariationGlobals =
+    GTAV_LANE_kVehicleVariationGlobals;  // CVehicleModelInfoVarGlobal*
 struct PackVarArrays {
   uintptr_t kits, lights, sirens;
   uint16_t kit_count, kit_capacity, light_count, light_capacity, siren_count, siren_capacity;
@@ -164,11 +175,12 @@ static uint8_t g_pack_datafile[0x100];
 //     data-file action. The worker pumps from a separate action once exactly our request is
 //     pending and its read has completed, so the pump never waits on an unfinished read.
 static int32_t g_pack_pending_row = -1;
-static uintptr_t g_pack_pending_request;
+[[maybe_unused]] static uintptr_t g_pack_pending_request;
 #if !defined(__ORBIS__)
-static const uintptr_t kRegisterLoose = GTAV_LANE_kRegisterLoose;  // (path, u32* size, u32) -> (coll<<16)|idx
-static const uintptr_t kParserPump = GTAV_LANE_kParserPump;     // (parser)
-static const uintptr_t kLockMutex = GTAV_LANE_kLockMutex;      // PLT stubs (mutex*)
+static const uintptr_t kRegisterLoose =
+    GTAV_LANE_kRegisterLoose;  // (path, u32* size, u32) -> (coll<<16)|idx
+static const uintptr_t kParserPump = GTAV_LANE_kParserPump;  // (parser)
+static const uintptr_t kLockMutex = GTAV_LANE_kLockMutex;    // PLT stubs (mutex*)
 static const uintptr_t kUnlockMutex = GTAV_LANE_kUnlockMutex;
 static const uintptr_t kLooseLock = GTAV_LANE_kLooseLock;
 static const uintptr_t kLooseCollectionPtr = GTAV_LANE_kLooseCollectionPtr;
@@ -199,8 +211,7 @@ static const char* pack_fill_loose_entry(const char* name, uint64_t size) {
   typedef uint32_t (*RegisterLooseFn)(const char*, uint32_t*, uint32_t);
   typedef void (*MutexFn)(void*);
   const uintptr_t coll = *(const volatile uintptr_t*)kLooseCollectionPtr;
-  if (!coll || !pack_readable(coll, 0x7b8) ||
-      *(const volatile uintptr_t*)coll != kPackLooseVtable)
+  if (!coll || !pack_readable(coll, 0x7b8) || *(const volatile uintptr_t*)coll != kPackLooseVtable)
     return "loose collection anchors mismatch";
   uint32_t registered_size = 0;
   const uint32_t handle = ((RegisterLooseFn)kRegisterLoose)(name, &registered_size, 0);
@@ -210,7 +221,8 @@ static const char* pack_fill_loose_entry(const char* name, uint64_t size) {
     return "loose registration refused";
   const char* refusal = nullptr;
   ((MutexFn)kLockMutex)((void*)kLooseLock);
-  const uintptr_t chunk = *(const volatile uintptr_t*)(coll + 0x5b0 + (uintptr_t)(index >> 10) * 8u);
+  const uintptr_t chunk =
+      *(const volatile uintptr_t*)(coll + 0x5b0 + (uintptr_t)(index >> 10) * 8u);
   const uintptr_t entry = chunk ? chunk + (uintptr_t)(index & 0x3ffu) * 0x20u : 0;
   const char* entry_path =
       entry && pack_readable(entry, 0x20) ? *(const char* const volatile*)(entry + 0x18) : nullptr;
@@ -249,7 +261,8 @@ static int pack_model_factory_block(uintptr_t factory, uintptr_t vtable, uint32_
   if (!pack_readable(factory, 0x18) || *(const volatile uintptr_t*)factory != vtable) return -1;
   const uintptr_t buckets = *(const volatile uintptr_t*)(factory + 8);
   const uint32_t bucket_count = *(const volatile uint16_t*)(factory + 0x10);
-  if (!bucket_count || bucket_count > 4096u || !pack_readable(buckets, bucket_count * 8u)) return -1;
+  if (!bucket_count || bucket_count > 4096u || !pack_readable(buckets, bucket_count * 8u))
+    return -1;
   for (uint32_t b = 0; b < bucket_count; ++b) {
     uintptr_t node = ((const volatile uintptr_t*)buckets)[b];
     for (int depth = 0; node && depth < 256; ++depth) {
@@ -297,7 +310,8 @@ static int pack_model_known(uint32_t hash) {
 // ({data, u16 count, u16 capacity}; the loader increments count with no capacity check) and the
 // by-hash info array the pump's PostLoad rebuilds and sorts on info+0x10.
 static const uintptr_t kWeaponInfoBlobs = GTAV_LANE_kWeaponInfoBlobs;
-static const uintptr_t kWeaponInfoByHash = GTAV_LANE_kWeaponInfoByHash;  // {CItemInfo**, u16 count, u16 capacity}
+static const uintptr_t kWeaponInfoByHash =
+    GTAV_LANE_kWeaponInfoByHash;  // {CItemInfo**, u16 count, u16 capacity}
 
 static int pack_weapon_known(uint32_t hash, uintptr_t* found = nullptr) {
   const uintptr_t infos = *(const volatile uintptr_t*)kWeaponInfoByHash;
@@ -313,8 +327,10 @@ static int pack_weapon_known(uint32_t hash, uintptr_t* found = nullptr) {
       if (found) *found = info;
       return 1;
     }
-    if (key < hash) lo = mid + 1u;
-    else hi = mid;
+    if (key < hash)
+      lo = mid + 1u;
+    else
+      hi = mid;
   }
   return 0;
 }
@@ -327,12 +343,15 @@ static int pack_weapon_known(uint32_t hash, uintptr_t* found = nullptr) {
 // slot 2) refills the global CWeaponComponentInfo*[470] from every blob with NO capacity check,
 // then qsorts it on info+0x10 (name hash, unsigned); lookups binary-search it. Past 470 the refill
 // would run over the count and the blob list behind the array, so the gate keeps count + n <= 470.
-static const uintptr_t kComponentInfos = GTAV_LANE_kComponentInfos;      // CWeaponComponentInfo*[470]
-static const uintptr_t kComponentInfoCount = GTAV_LANE_kComponentInfoCount;  // s32, right after the array
-static const uintptr_t kComponentBlobs = GTAV_LANE_kComponentBlobs;      // {blob**, u16 count, u16 capacity}
+static const uintptr_t kComponentInfos = GTAV_LANE_kComponentInfos;  // CWeaponComponentInfo*[470]
+static const uintptr_t kComponentInfoCount =
+    GTAV_LANE_kComponentInfoCount;  // s32, right after the array
+static const uintptr_t kComponentBlobs =
+    GTAV_LANE_kComponentBlobs;  // {blob**, u16 count, u16 capacity}
 static const uint32_t kComponentInfoMax = 470;
-static const uintptr_t kComponentFunctorVtable = GTAV_LANE_kComponentFunctorVtable;  // the 79 load's functor (its pin)
-static const uintptr_t kComponentRefill = GTAV_LANE_kComponentRefill;         // its slot 2
+static const uintptr_t kComponentFunctorVtable =
+    GTAV_LANE_kComponentFunctorVtable;  // the 79 load's functor (its pin)
+static const uintptr_t kComponentRefill = GTAV_LANE_kComponentRefill;  // its slot 2
 // mov dword [count], 0; movzx eax, word [blob count]; test; jz; push rbx; lea rsi, [array]; xor
 static const uint8_t kComponentRefillBytes[] = GTAV_LANE_kComponentRefillBytes;
 
@@ -362,8 +381,10 @@ static int pack_component_known(uint32_t hash, uintptr_t* found = nullptr) {
       if (found) *found = info;
       return 1;
     }
-    if (key < hash) lo = mid + 1u;
-    else hi = mid;
+    if (key < hash)
+      lo = mid + 1u;
+    else
+      hi = mid;
   }
   return 0;
 }
@@ -412,13 +433,12 @@ static const char* pack_stage_data_file(uint32_t row, const char* path, char* na
   if (pack_read_local(path, memory, data->size, data->size) != (int64_t)data->size ||
       !pack_sha256_matches(memory, data->size, data->sha256))
     return "pack data file size/hash gate refused";
-  // The audio metadata mounter takes strrchr(name, '/') + 1 without a NULL check: audio rows carry a
-  // directory (pack_audio_gate).
-  const int length = snprintf(name, name_size, "memory:$0x%llx,%llu,0:%s%s",
-                              (unsigned long long)(uintptr_t)memory,
-                              (unsigned long long)data->size,
-                              data->type == GTAV_CUSTOM_PACK_DATA_AUDIO_GAMEDATA ? "audio/" : "",
-                              data->file);
+  // The audio metadata mounter takes strrchr(name, '/') + 1 without a NULL check: audio rows carry
+  // a directory (pack_audio_gate).
+  const int length =
+      snprintf(name, name_size, "memory:$0x%llx,%llu,0:%s%s", (unsigned long long)(uintptr_t)memory,
+               (unsigned long long)data->size,
+               data->type == GTAV_CUSTOM_PACK_DATA_AUDIO_GAMEDATA ? "audio/" : "", data->file);
   if (length <= 0 || (size_t)length >= name_size) return "pack data memory name too long";
   void* device = ((PackGetDeviceFn)kFiDeviceGetDevice)(name, true);
   if ((uintptr_t)device != kFiMemoryDevice || *(const uintptr_t*)device != kFiMemoryVtable ||
@@ -455,7 +475,7 @@ static uint32_t pack_data_names(uint32_t row, const char* tag, const char* ancho
     size_t n = 0;
     while (at < size && text[at] != '<' && n + 1u < sizeof(value)) value[n++] = text[at++];
     value[n] = '\0';
-    if (count < max) hashes[count] = pack_joaat(value);
+    if (count < max) hashes[count] = gtav_joaat(value);
     ++count;
     i = at;
   }
@@ -488,11 +508,14 @@ static uint32_t pack_data_grandchild_bound(uint32_t row, const char* list) {
 // duplicate check. 0x31680b0 then sorts the map, sets the sorted byte and resizes the
 // per-modifier weight array to the modifier count. Vars are parsed only while the tc-vars-ready
 // byte is 1; otherwise every new modifier has 0 entries.
-static const uintptr_t kTcModifiers = GTAV_LANE_kTcModifiers;    // T*[], u16 count +8, u16 capacity +0xa
-static const uintptr_t kTcMapSorted = GTAV_LANE_kTcMapSorted;    // u8, 1 once the name map is sorted
-static const uintptr_t kTcModifierMap = GTAV_LANE_kTcModifierMap;  // {u32 hash, u32, T*}[], u16 count +8
-static const uintptr_t kTcWeights = GTAV_LANE_kTcWeights;      // f32[] per modifier, u16 count +8
-static const uintptr_t kTcVarsReady = GTAV_LANE_kTcVarsReady;    // u8, 1 once the 429 tc var names exist
+static const uintptr_t kTcModifiers =
+    GTAV_LANE_kTcModifiers;  // T*[], u16 count +8, u16 capacity +0xa
+static const uintptr_t kTcMapSorted = GTAV_LANE_kTcMapSorted;  // u8, 1 once the name map is sorted
+static const uintptr_t kTcModifierMap =
+    GTAV_LANE_kTcModifierMap;                              // {u32 hash, u32, T*}[], u16 count +8
+static const uintptr_t kTcWeights = GTAV_LANE_kTcWeights;  // f32[] per modifier, u16 count +8
+static const uintptr_t kTcVarsReady =
+    GTAV_LANE_kTcVarsReady;  // u8, 1 once the 429 tc var names exist
 // SET_TIMECYCLE_MODIFIER (live 0x1ab67f0) stores the resolved modifier index here (-1: none, set
 // by CLEAR_TIMECYCLE_MODIFIER 0x1ab68e0); GET_TIMECYCLE_MODIFIER_INDEX (0x1ab6910) returns it.
 static const uintptr_t kTcCurrentIndex = GTAV_LANE_kTcCurrentIndex;  // s32
@@ -581,7 +604,7 @@ static uint32_t pack_tc_modifier_names(uint32_t row, uint32_t* hashes, uint32_t 
       while (at < size && text[at] != '"' && text[at] != '<' && n + 1u < sizeof(value))
         value[n++] = text[at++];
       value[n] = '\0';
-      if (n && at < size && text[at] == '"') hash = pack_joaat(value);
+      if (n && at < size && text[at] == '"') hash = gtav_joaat(value);
     }
     if (count < max) hashes[count] = hash;
     ++count;
@@ -712,9 +735,8 @@ struct PackModRenderPool {
   int32_t slots, element;
 };
 static int pack_mod_render_pool(PackModRenderPool* p) {
-  const uintptr_t pool = pack_readable(kModRenderDataPool, 8)
-                             ? *(const volatile uintptr_t*)kModRenderDataPool
-                             : 0;
+  const uintptr_t pool =
+      pack_readable(kModRenderDataPool, 8) ? *(const volatile uintptr_t*)kModRenderDataPool : 0;
   if (!pool || !pack_readable(pool, 0x2c)) return -1;
   p->base = *(const volatile uintptr_t*)(pool + 8);
   p->flags = *(const volatile uintptr_t*)(pool + 0x10);
@@ -812,7 +834,8 @@ static const char* pack_carcols_gate(uint32_t row, uint32_t new_kits) {
         const uintptr_t vis = *(const volatile uintptr_t*)(kit + 0x10);
         const uintptr_t vis_end = vis + (uintptr_t)*(const volatile uint16_t*)(kit + 0x1a) * 0x68u;
         const uintptr_t link = *(const volatile uintptr_t*)(kit + 0x20);
-        const uintptr_t link_end = link + (uintptr_t)*(const volatile uint16_t*)(kit + 0x2a) * 0x20u;
+        const uintptr_t link_end =
+            link + (uintptr_t)*(const volatile uint16_t*)(kit + 0x2a) * 0x20u;
         hit = (pointer >= vis && pointer < vis_end) || (pointer >= link && pointer < link_end);
       }
       if (hit && !hits++) {
@@ -849,7 +872,9 @@ static const char* pack_carcols_gate(uint32_t row, uint32_t new_kits) {
   if (kit_grow) return "Carcols kits unsupported on PS4";
   return nullptr;
 }
-static uint32_t pack_tuned_cars() { return 0; }
+static uint32_t pack_tuned_cars() {
+  return 0;
+}
 #endif
 
 #if !defined(__ORBIS__)
@@ -857,8 +882,8 @@ static uint32_t pack_tuned_cars() { return 0; }
 // mounter (0x16449e0 normalized) returns true WITHOUT queueing when the DataFile name's hash is in
 // the apparel manager's file list; otherwise it queues one parse. Its post-parse step (functor slot
 // 2, 0x164b600) resolves pedName through the archetype map, returns early while that model is
-// loaded, loading or requested (0x15b4280), and appends the MetaDataStore slot of fullDlcName to the
-// model's variation-info slots (model +0xe0). It only looks names up, so the archive holding
+// loaded, loading or requested (0x15b4280), and appends the MetaDataStore slot of fullDlcName to
+// the model's variation-info slots (model +0xe0). It only looks names up, so the archive holding
 // <fullDlcName>.pmt must be registered first. A streamed ped finds a DLC drawable at
 // "<model name>_<dlcName>/<comp>_<nnn>_<u|r>" (0xead2f0), so fullDlcName must be pedName_dlcName.
 // No count drives a capacity here: the slot append compares count with capacity (0x1a4c67a pin)
@@ -902,9 +927,11 @@ static const PackApparelPin kApparelPins[] = {
 static const uintptr_t kApparelFunctorVtable = GTAV_LANE_kApparelFunctorVtable;
 static const uintptr_t kApparelPostParse = GTAV_LANE_kApparelPostParse;
 static const uintptr_t kApparelManagerPtr = GTAV_LANE_kApparelManagerPtr;
-static const uintptr_t kMetaDataStore = GTAV_LANE_kMetaDataStore;  // name map: nodes +0x78, heads +0x80, count +0x88
+static const uintptr_t kMetaDataStore =
+    GTAV_LANE_kMetaDataStore;  // name map: nodes +0x78, heads +0x80, count +0x88
 static const uintptr_t kApparelModelModuleId = GTAV_LANE_kApparelModelModuleId;
-static const uintptr_t kApparelStreamEntries = GTAV_LANE_kApparelStreamEntries;  // kStreamingModules: custom_rpf.inc
+static const uintptr_t kApparelStreamEntries =
+    GTAV_LANE_kApparelStreamEntries;  // kStreamingModules: custom_rpf.inc
 
 // Text of the first <tag> element of staged XML row `row`; returns the element count.
 static uint32_t pack_xml_text(uint32_t row, const char* tag, char* out, size_t out_size) {
@@ -939,7 +966,8 @@ static int32_t pack_store_slot(uintptr_t s, uint32_t hash) {
   const uintptr_t nodes = *(const volatile uintptr_t*)(s + PACK_STORE_MAP_NODES_OFFSET);
   const uintptr_t heads = *(const volatile uintptr_t*)(s + PACK_STORE_MAP_HEADS_OFFSET);
   const uint32_t buckets = *(const volatile uint32_t*)(s + PACK_STORE_MAP_COUNT_OFFSET);
-  if (!slots || !flags || !nodes || !buckets || !pack_readable(heads, (size_t)buckets * 4u)) return -1;
+  if (!slots || !flags || !nodes || !buckets || !pack_readable(heads, (size_t)buckets * 4u))
+    return -1;
   uint32_t node = ((const volatile uint32_t*)heads)[hash % buckets];
   for (int depth = 0; node != UINT32_MAX && depth < 256; ++depth) {
     const uintptr_t at = nodes + (uintptr_t)node * 12u;
@@ -956,7 +984,9 @@ static int32_t pack_store_slot(uintptr_t s, uint32_t hash) {
   return -1;
 }
 
-static int32_t pack_meta_slot(uint32_t hash) { return pack_store_slot(kMetaDataStore, hash); }
+static int32_t pack_meta_slot(uint32_t hash) {
+  return pack_store_slot(kMetaDataStore, hash);
+}
 
 // Archetype index of `hash` (map node u16 +4) and its model info, or -1 / 0.
 static int32_t pack_model_index(uint32_t hash, uintptr_t* model) {
@@ -1033,20 +1063,23 @@ static const char* pack_apparel_gate(uint32_t row) {
   if (!pack_readable(kApparelFunctorVtable, 0x18) ||
       ((const volatile uintptr_t*)kApparelFunctorVtable)[2] != kApparelPostParse)
     return "apparel post-parse functor mismatch";
-  char ped[GTAV_CUSTOM_PACK_NAME_MAX], dlc[GTAV_CUSTOM_PACK_NAME_MAX], full[GTAV_CUSTOM_PACK_NAME_MAX];
+  char ped[GTAV_CUSTOM_PACK_NAME_MAX], dlc[GTAV_CUSTOM_PACK_NAME_MAX],
+      full[GTAV_CUSTOM_PACK_NAME_MAX];
   char expected[2 * GTAV_CUSTOM_PACK_NAME_MAX];
   if (pack_xml_text(row, "pedName", ped, sizeof(ped)) != 1 ||
       pack_xml_text(row, "dlcName", dlc, sizeof(dlc)) != 1 ||
       pack_xml_text(row, "fullDlcName", full, sizeof(full)) != 1 || !ped[0] || !dlc[0])
     return "apparel file needs one pedName, dlcName and fullDlcName (XML)";
   snprintf(expected, sizeof(expected), "%s_%s", ped, dlc);
-  if (pack_joaat(expected) != pack_joaat(full)) return "apparel fullDlcName must be pedName_dlcName";
-  // The mounter's own skip (returns true, queues nothing): the memory: name pack_stage_data_file built.
+  if (gtav_joaat(expected) != gtav_joaat(full))
+    return "apparel fullDlcName must be pedName_dlcName";
+  // The mounter's own skip (returns true, queues nothing): the memory: name pack_stage_data_file
+  // built.
   char name[0x80];
   snprintf(name, sizeof(name), "memory:$0x%llx,%llu,0:%s",
            (unsigned long long)(uintptr_t)g_pack_data_memory[row],
            (unsigned long long)g_pack.data[row].size, g_pack.data[row].file);
-  const uint32_t name_hash = pack_joaat(name);
+  const uint32_t name_hash = gtav_joaat(name);
   const uintptr_t manager =
       pack_readable(kApparelManagerPtr, 8) ? *(const volatile uintptr_t*)kApparelManagerPtr : 0;
   if (!manager || !pack_readable(manager + 0x70, 0x10)) return "apparel manager unreadable";
@@ -1058,24 +1091,25 @@ static const char* pack_apparel_gate(uint32_t row) {
     if (!file || !pack_readable(file + 0x20, 4)) return "apparel file list unreadable";
     if (*(const volatile uint32_t*)(file + 0x20) == name_hash) return "apparel file already loaded";
   }
-  const int32_t pmt = pack_meta_slot(pack_joaat(full));
+  const int32_t pmt = pack_meta_slot(gtav_joaat(full));
   uintptr_t model = 0;
-  const int32_t index = pack_model_index(pack_joaat(ped), &model);
+  const int32_t index = pack_model_index(gtav_joaat(ped), &model);
   const int streamed = index >= 0 ? pack_model_streamed(index) : -1;
   uint32_t slots = 0;
   const int has = model ? pack_model_has_pmt(model, pmt, &slots) : -1;
   snprintf(line, sizeof(line),
            "GTAVMenu pack data %u apparel gate ped=0x%08x idx=%d streamed=%d pmt=0x%08x slot=%d "
            "slots=%u has=%d files=%u",
-           (unsigned)row, (unsigned)pack_joaat(ped), (int)index, streamed,
-           (unsigned)pack_joaat(full), (int)pmt, (unsigned)slots, has, (unsigned)file_count);
+           (unsigned)row, (unsigned)gtav_joaat(ped), (int)index, streamed,
+           (unsigned)gtav_joaat(full), (int)pmt, (unsigned)slots, has, (unsigned)file_count);
   gtav_worker_klog(line);
   if (pmt < 0) return "apparel pmt is not registered (register the archive first)";
   if (index < 0) return "apparel pedName is not a known model";
-  if (streamed != 0) return streamed < 0 ? "apparel ped streaming state unreadable"
-                                         : "apparel ped model is in use; load before spawning it";
-  if (has != 0) return has < 0 ? "apparel ped variation slots unreadable"
-                               : "apparel pmt is already on the ped";
+  if (streamed != 0)
+    return streamed < 0 ? "apparel ped streaming state unreadable"
+                        : "apparel ped model is in use; load before spawning it";
+  if (has != 0)
+    return has < 0 ? "apparel ped variation slots unreadable" : "apparel pmt is already on the ped";
   g_pack_apparel_model = model;
   g_pack_apparel_slots = slots;
   g_pack_apparel_pmt = pmt;
@@ -1169,15 +1203,17 @@ static int pack_component_verify(int32_t row, int32_t before, const uint32_t* ha
 // opens "<name>151.rel" through fiStream on this thread (the memory device ignores the suffix),
 // appends a 0x78-byte chunk to {chunks*, u16 count +8, u16 capacity +0xa} (grown by 16 when full),
 // copies the data and tables and resolves the hash/pack references. Chunk: u32 name hash +0, data*
-// +0x10, u32 data size +0x18, u32 objects +0x1c, index* {u32 offset, u32 hash} +0x20, buckets* +0x28
-// (256 x {i32 first, i32 count} by hash low byte), u8 loaded +0x71. Format 4 (manager +0x50) never
-// opens a .nametable. Objects are looked up newest chunk first (live 0x2e90730), so a vehicle created
-// after the load finds a CarAudioSettings (class 3) its audioNameHash names (CarAudioEntity init,
-// live 0xaa8030, reads model info +0x4e4 after the script override).
-static const uintptr_t kAudioGameObjects = GTAV_LANE_kAudioGameObjects;  // the game-object manager (iface+8)
+// +0x10, u32 data size +0x18, u32 objects +0x1c, index* {u32 offset, u32 hash} +0x20, buckets*
+// +0x28 (256 x {i32 first, i32 count} by hash low byte), u8 loaded +0x71. Format 4 (manager +0x50)
+// never opens a .nametable. Objects are looked up newest chunk first (live 0x2e90730), so a vehicle
+// created after the load finds a CarAudioSettings (class 3) its audioNameHash names (CarAudioEntity
+// init, live 0xaa8030, reads model info +0x4e4 after the script override).
+static const uintptr_t kAudioGameObjects =
+    GTAV_LANE_kAudioGameObjects;  // the game-object manager (iface+8)
 static const uint32_t kAudioChunkStride = GTAV_LANE_kAudioChunkStride;
 static const uint32_t kAudioRemovalSlots = 48;  // iface +0x10: char[0x20] names
-static const uint32_t kAudioModelHash = GTAV_LANE_kAudioModelHash;  // CVehicleModelInfo audioNameHash
+static const uint32_t kAudioModelHash =
+    GTAV_LANE_kAudioModelHash;  // CVehicleModelInfo audioNameHash
 static const uint8_t kAudioChunkNameSiteBytes[] = GTAV_LANE_kAudioChunkNameSiteBytes;
 static const uint8_t kAudioLoadCallSiteBytes[] = GTAV_LANE_kAudioLoadCallSiteBytes;
 static const uint8_t kAudioDedupeSiteBytes[] = GTAV_LANE_kAudioDedupeSiteBytes;
@@ -1280,10 +1316,10 @@ static uint32_t pack_audio_u32(const uint8_t* p) {
 
 static GtavAudioRelInfo g_pack_audio_info;  // the row being loaded (one data row at a time)
 
-// AUDIO_GAMEDATA gate: pinned code, the manager's schema 151 / format 4, a chunk the loader can take
-// (gtav_custom_pack_audio_rel_check), a chunk name no chunk has and the mounter does not wait to
-// remove. Objects a loaded chunk already defines are allowed (the new chunk wins: an override) and
-// counted as shadow=.
+// AUDIO_GAMEDATA gate: pinned code, the manager's schema 151 / format 4, a chunk the loader can
+// take (gtav_custom_pack_audio_rel_check), a chunk name no chunk has and the mounter does not wait
+// to remove. Objects a loaded chunk already defines are allowed (the new chunk wins: an override)
+// and counted as shadow=.
 static const char* pack_audio_gate(uint32_t row) {
   char line[192], chunk[GTAV_CUSTOM_PACK_AUDIO_CHUNK_MAX + 1];
   for (const PackApparelPin& pin : kAudioPins) {
@@ -1306,11 +1342,11 @@ static const char* pack_audio_gate(uint32_t row) {
           gtav_custom_pack_audio_rel_check(rel, (size_t)g_pack.data[row].size, &g_pack_audio_info))
     return refusal;
   pack_audio_chunk_name(row, chunk, sizeof(chunk));
-  const uint32_t chunk_hash = pack_joaat(chunk);
+  const uint32_t chunk_hash = gtav_joaat(chunk);
   if (pack_audio_chunk(&m, chunk_hash) >= 0) return "audio chunk name already loaded";
   for (uint32_t i = 0; i < kAudioRemovalSlots; ++i) {
     const char* name = (const char*)(iface + 0x10u + i * 0x20u);
-    if (name[0] && memchr(name, 0, 0x20) && pack_joaat(name) == chunk_hash)
+    if (name[0] && memchr(name, 0, 0x20) && gtav_joaat(name) == chunk_hash)
       return "audio chunk is being removed";
   }
   uint32_t shadow = 0, cars = 0;
@@ -1343,7 +1379,7 @@ static int pack_audio_verify(uint32_t row, uint32_t before) {
   const int readable = pack_audio_mgr(&m) == 0;
   const uintptr_t at = m.chunks + (uintptr_t)before * kAudioChunkStride;
   const int added = readable && m.count == before + 1u &&
-                    *(const volatile uint32_t*)at == pack_joaat(chunk) &&
+                    *(const volatile uint32_t*)at == gtav_joaat(chunk) &&
                     *(const volatile uint8_t*)(at + 0x71) == 1u &&
                     *(const volatile uint32_t*)(at + 0x1c) == g_pack_audio_info.objects &&
                     *(const volatile uint32_t*)(at + 0x18) == g_pack_audio_info.data_size;
@@ -1375,7 +1411,7 @@ static int pack_audio_verify(uint32_t row, uint32_t before) {
   for (int i = 0; readable && i < g_pack.spawn_count; ++i) {
     if (g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_VEHICLE) continue;
     uintptr_t model = 0;
-    if (pack_model_index(pack_joaat(g_pack.spawns[i].model), &model) < 0 ||
+    if (pack_model_index(gtav_joaat(g_pack.spawns[i].model), &model) < 0 ||
         !pack_readable(model + kAudioModelHash, 4))
       continue;  // vehicles.meta not loaded yet: list the audio row after it to see this line
     const uint32_t audio = *(const volatile uint32_t*)(model + kAudioModelHash);
@@ -1443,7 +1479,8 @@ static const char* pack_data_gate(uint32_t row, uint32_t n, const uint32_t* hash
     case GTAV_CUSTOM_PACK_DATA_WEAPONCOMPONENTSINFO:
       return pack_component_gate(row, n, hashes);
     case GTAV_CUSTOM_PACK_DATA_PED_METADATA:
-      if (pack_model_factory_block(kPedModelFactory, kPedModelFactoryVtable, &count, &capacity) != 0)
+      if (pack_model_factory_block(kPedModelFactory, kPedModelFactoryVtable, &count, &capacity) !=
+          0)
         return "ped model store unreadable";
       break;
     case GTAV_CUSTOM_PACK_DATA_WEAPON_METADATA:
@@ -1531,7 +1568,8 @@ static const char* pack_data_gate(uint32_t row, uint32_t n, const uint32_t* hash
 // drawable by the model's own name (0x3044690 normalized: kind +0x60, 2 = drawable store slot
 // +0x64, 1 = fragment, 0 = none, i.e. invisible) and records the txdName slot in that drawable
 // store entry (+0x18; -1 = no texture dictionary). One klog line per new model, from engine state.
-static const uintptr_t kDrawableStore = GTAV_LANE_kDrawableStore;  // entries* +0x40, flags* +0x48, size +0x50
+static const uintptr_t kDrawableStore =
+    GTAV_LANE_kDrawableStore;  // entries* +0x40, flags* +0x48, size +0x50
 static const uintptr_t kDrawableStoreVtable = GTAV_LANE_kDrawableStoreVtable;
 
 static void pack_weapon_model_note(uint32_t row, uint32_t from, uint32_t to) {
@@ -1540,8 +1578,8 @@ static void pack_weapon_model_note(uint32_t row, uint32_t from, uint32_t to) {
   uintptr_t models = 0;
   if (pack_model_factory_block(kWeaponModelFactory, kWeaponModelFactoryVtable, &count, &capacity,
                                &models) != 0 ||
-      to > count || from >= to || !pack_readable(models + (uintptr_t)from * 0x190u,
-                                                 (size_t)(to - from) * 0x190u)) {
+      to > count || from >= to ||
+      !pack_readable(models + (uintptr_t)from * 0x190u, (size_t)(to - from) * 0x190u)) {
     snprintf(line, sizeof(line), "GTAVMenu pack data %u weapon models %u..%u unreadable",
              (unsigned)row, (unsigned)from, (unsigned)to);
     gtav_worker_klog(line);
@@ -1578,7 +1616,8 @@ static void pack_weapon_model_note(uint32_t row, uint32_t from, uint32_t to) {
 static int pack_data_sync_verify(uint32_t row, uint32_t n, const uint32_t* hashes,
                                  uint32_t count_before) {
   const uint32_t type = g_pack.data[row].type;
-  if (type == GTAV_CUSTOM_PACK_DATA_TIMECYCLEMOD) return pack_tc_verify(row, n, hashes, count_before);
+  if (type == GTAV_CUSTOM_PACK_DATA_TIMECYCLEMOD)
+    return pack_tc_verify(row, n, hashes, count_before);
   if (type == GTAV_CUSTOM_PACK_DATA_AUDIO_GAMEDATA) return pack_audio_verify(row, count_before);
   uint32_t count = 0, capacity = 0;
   const int store =
@@ -1622,8 +1661,8 @@ static int pack_data_sync_verify(uint32_t row, uint32_t n, const uint32_t* hashe
 
 static uint64_t g_pack_data_parsed;  // rows whose contents landed (pumped, or sync and verified)
 // Names and weapon count of the queued row, for the post-pump check.
-static uint32_t g_pack_pending_names[GTAV_PACK_DATA_NAMES_MAX];
-static uint32_t g_pack_pending_name_count;
+[[maybe_unused]] static uint32_t g_pack_pending_names[GTAV_PACK_DATA_NAMES_MAX];
+[[maybe_unused]] static uint32_t g_pack_pending_name_count;
 
 #if !defined(__ORBIS__)
 // Weapon wheel icon aliases (`wicon` rows). The
@@ -1639,23 +1678,31 @@ static uint32_t g_pack_pending_name_count;
 // hash), and NamedFrames.add (the FrameLabel loader's own insert) adds the alias under the movie's
 // lock. The key is handed over as a string with a foreign heap, so add copies it into the movie
 // heap; nothing the table keeps points at worker memory. Main thread only (pump_pack_data).
-static const uintptr_t kSfMovies = GTAV_LANE_kSfMovies;           // movie structs (stride 0x1e0)
-static const uintptr_t kSfMovieCount = GTAV_LANE_kSfMovieCount;       // u16
-static const uintptr_t kSfMovieLocks = GTAV_LANE_kSfMovieLocks;       // mutex per movie id (8 bytes each)
-static const uintptr_t kHudContainerMovie = GTAV_LANE_kHudContainerMovie;  // s32: HUD component 0 (hud.gfx) movie id
-static const uintptr_t kSfStoreSlots = GTAV_LANE_kSfStoreSlots;  // ScaleformStore +0x40: slots, +0x50 size, +0x54 stride
+static const uintptr_t kSfMovies = GTAV_LANE_kSfMovies;          // movie structs (stride 0x1e0)
+static const uintptr_t kSfMovieCount = GTAV_LANE_kSfMovieCount;  // u16
+static const uintptr_t kSfMovieLocks =
+    GTAV_LANE_kSfMovieLocks;  // mutex per movie id (8 bytes each)
+static const uintptr_t kHudContainerMovie =
+    GTAV_LANE_kHudContainerMovie;  // s32: HUD component 0 (hud.gfx) movie id
+static const uintptr_t kSfStoreSlots =
+    GTAV_LANE_kSfStoreSlots;  // ScaleformStore +0x40: slots, +0x50 size, +0x54 stride
 static const uint32_t kSfMovieStride = GTAV_LANE_kSfMovieStride;
 static const uint32_t kSfMovieMax = GTAV_LANE_kSfMovieMax;  // the manager refuses ids above 0x31
 static const uint32_t kSfMovieActive = 3;
 static const uintptr_t kGfxMovieRootVtable = GTAV_LANE_kGfxMovieRootVtable;
 static const uintptr_t kGfxGetMovieDef = GTAV_LANE_kGfxGetMovieDef;  // root vt+0x10
 static const uintptr_t kGfxMovieDefImplVtable = GTAV_LANE_kGfxMovieDefImplVtable;
-static const uintptr_t kGfxGetResource = GTAV_LANE_kGfxGetResource;  // def vt+0xe0 (def, export name) -> resource
+static const uintptr_t kGfxGetResource =
+    GTAV_LANE_kGfxGetResource;  // def vt+0xe0 (def, export name) -> resource
 static const uintptr_t kGfxSpriteDefVtable = GTAV_LANE_kGfxSpriteDefVtable;
-static const uintptr_t kGfxGetLabeledFrame = GTAV_LANE_kGfxGetLabeledFrame;  // sprite vt+0x70 (def, label, u32*, bool)
-static const uintptr_t kGfxTranslateFrame = GTAV_LANE_kGfxTranslateFrame;   // its tail call (NamedFrames lookup)
-static const uintptr_t kGfxFrameNameAdd = GTAV_LANE_kGfxFrameNameAdd;  // (hash*, hash*, {key*, u32*}*, hash value)
-static const uint32_t kGfxNamedFrames = GTAV_LANE_kGfxNamedFrames;          // GFxSpriteDef: NamedFrames table pointer
+static const uintptr_t kGfxGetLabeledFrame =
+    GTAV_LANE_kGfxGetLabeledFrame;  // sprite vt+0x70 (def, label, u32*, bool)
+static const uintptr_t kGfxTranslateFrame =
+    GTAV_LANE_kGfxTranslateFrame;  // its tail call (NamedFrames lookup)
+static const uintptr_t kGfxFrameNameAdd =
+    GTAV_LANE_kGfxFrameNameAdd;  // (hash*, hash*, {key*, u32*}*, hash value)
+static const uint32_t kGfxNamedFrames =
+    GTAV_LANE_kGfxNamedFrames;  // GFxSpriteDef: NamedFrames table pointer
 static const uint8_t kGfxGetMovieDefBytes[] = GTAV_LANE_kGfxGetMovieDefBytes;
 static const uint8_t kGfxGetLabeledFrameBytes[] = GTAV_LANE_kGfxGetLabeledFrameBytes;
 static const uint8_t kGfxGetResourceBytes[] = GTAV_LANE_kGfxGetResourceBytes;
@@ -1749,7 +1796,7 @@ static int64_t pack_sf_frame(uintptr_t sprite, const char* label) {
   typedef bool (*GetLabeledFrameFn)(uintptr_t, const char*, uint32_t*, bool);
   uint32_t frame = 0;
   return ((GetLabeledFrameFn)kGfxGetLabeledFrame)(sprite, label, &frame, false) ? (int64_t)frame
-                                                                                 : -1;
+                                                                                : -1;
 }
 
 // NamedFrames hash of a label: GFx's case-insensitive Bernstein hash, last character first.
@@ -1801,12 +1848,12 @@ static const char* pack_sf_alias(int32_t id, uintptr_t sprite, const char* label
 static void pack_wicon_apply(const uint32_t* names, uint32_t name_count) {
   int rows = 0, applied = 0;
   for (int i = 0; i < g_pack.wicon_count; ++i) {
-    const uint32_t weapon = pack_joaat(g_pack.wicons[i].weapon);
+    const uint32_t weapon = gtav_joaat(g_pack.wicons[i].weapon);
     int ours = 0;
     for (uint32_t n = 0; n < name_count; ++n) ours |= names[n] == weapon;
     if (!ours || (g_pack_wicons_applied & (1u << i))) continue;
     rows++;
-    const uint32_t donor = pack_joaat(g_pack.wicons[i].donor);
+    const uint32_t donor = gtav_joaat(g_pack.wicons[i].donor);
     uintptr_t info = 0, donor_info = 0, def = 0;
     uint32_t slot = UINT32_MAX, donor_slot = UINT32_MAX;
     int32_t id = -1;
@@ -1835,7 +1882,8 @@ static void pack_wicon_apply(const uint32_t* names, uint32_t name_count) {
       else
         snprintf(sprite_name, sizeof(sprite_name), "SLOT_WEAPONS_%u", (unsigned)slot);
       const uintptr_t sprite = pack_sf_sprite(def, sprite_name);
-      if (!sprite) refusal = s ? "MASTER_WEAPONS not found" : "SLOT_WEAPONS sprite not found";
+      if (!sprite)
+        refusal = s ? "MASTER_WEAPONS not found" : "SLOT_WEAPONS sprite not found";
       else if ((frames[s] = pack_sf_frame(sprite, donor_label)) < 0)
         refusal = s ? "donor has no MASTER_WEAPONS frame" : "donor has no wheel frame";
       else
@@ -1882,12 +1930,14 @@ static int pack_data_type_mountable(uint32_t type) {
 #endif
 
 // Load data row `param` of the active pack through its mounter, once per row and process.
-static uint32_t load_pack_data(uint32_t param) {
+uint32_t load_pack_data(uint32_t param) {
   typedef bool (*LoadDataFileFn)(void*, const void*);
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_LOAD_PACK_DATA;
   if (g_rpf_index < 0) return unavailable(action, "pack is not registered");
-  if (param >= (uint32_t)g_pack.data_count) return unavailable(action, "pack data row out of range");
-  if (g_pack_data_loaded & (1ull << param)) return unavailable(action, "pack data row already loaded");
+  if (param >= (uint32_t)g_pack.data_count)
+    return unavailable(action, "pack data row out of range");
+  if (g_pack_data_loaded & (1ull << param))
+    return unavailable(action, "pack data row already loaded");
   if (!texture_action_is_stable_main_thread())
     return unavailable(action, "pack phase/thread gate refused");
   const GtavCustomPackData* data = &g_pack.data[param];
@@ -1936,11 +1986,11 @@ static uint32_t load_pack_data(uint32_t param) {
     return unavailable(action, refusal);
   static uint32_t hashes[GTAV_PACK_DATA_NAMES_MAX];
 #if defined(__ORBIS__)
-  const uint32_t names = kDataFileMounters[m].names
-                             ? pack_data_names(param, kDataFileMounters[m].names,
-                                               kDataFileMounters[m].anchor, hashes,
-                                               GTAV_PACK_DATA_NAMES_MAX)
-                             : 0;
+  const uint32_t names =
+      kDataFileMounters[m].names
+          ? pack_data_names(param, kDataFileMounters[m].names, kDataFileMounters[m].anchor, hashes,
+                            GTAV_PACK_DATA_NAMES_MAX)
+          : 0;
 #else
   const uint32_t names =
       data->type == GTAV_CUSTOM_PACK_DATA_TIMECYCLEMOD
@@ -2025,8 +2075,7 @@ static uint32_t load_pack_data(uint32_t param) {
   if (vars_ok) pack_log_var_arrays("before", (int32_t)param, &vars_before);
 #endif
   gtav_worker_klog("GTAVMenu pack data load before");
-  const bool loaded =
-      ((LoadDataFileFn)kDataFileMounters[m].load)((void*)iface, g_pack_datafile);
+  const bool loaded = ((LoadDataFileFn)kDataFileMounters[m].load)((void*)iface, g_pack_datafile);
   gtav_worker_klog("GTAVMenu pack data load returned");
 #if defined(__ORBIS__)
   if (vars_ok && pack_var_arrays(&vars_after) == 0) {
@@ -2066,7 +2115,7 @@ static uint32_t load_pack_data(uint32_t param) {
     gtav_worker_klog(line);
   }
   return loaded && g_pack_pending_row == (int32_t)param ? ok(action, message)
-                                                         : failed(action, message);
+                                                        : failed(action, message);
 }
 
 // Light and siren settings ids.
@@ -2120,10 +2169,9 @@ static void pack_note_light_sirens(int32_t row, const PackVarArrays* before,
                     (unsigned)before->kit_count, (unsigned)after->kit_count,
                     (unsigned)before->light_count, (unsigned)after->light_count,
                     (unsigned)before->siren_count, (unsigned)after->siren_count);
-    const int map_ok =
-        memcmp((const void*)kSirenIdMapCode, kSirenIdMapCodeBytes, sizeof(kSirenIdMapCodeBytes)) ==
-            0 &&
-        pack_readable(kSirenIdMap, 256);
+    const int map_ok = memcmp((const void*)kSirenIdMapCode, kSirenIdMapCodeBytes,
+                              sizeof(kSirenIdMapCodeBytes)) == 0 &&
+                       pack_readable(kSirenIdMap, 256);
     for (uint32_t i = before->siren_count; i < after->siren_count && i < before->siren_count + 4u;
          ++i) {
       const uintptr_t item = after->sirens + (uintptr_t)i * 0x5e8u;
@@ -2143,10 +2191,9 @@ static void pack_note_light_sirens(int32_t row, const PackVarArrays* before,
   }
   // The game resolves a variation's siren through the id map: the item's id must map back to the
   // index the variation holds, or the car's siren switches on someone else's pattern.
-  const int map_ok =
-      memcmp((const void*)kSirenIdMapCode, kSirenIdMapCodeBytes, sizeof(kSirenIdMapCodeBytes)) ==
-          0 &&
-      pack_readable(kSirenIdMap, 256);
+  const int map_ok = memcmp((const void*)kSirenIdMapCode, kSirenIdMapCodeBytes,
+                            sizeof(kSirenIdMapCodeBytes)) == 0 &&
+                     pack_readable(kSirenIdMap, 256);
   uint32_t hashes[4];
   const uint32_t names = pack_data_names((uint32_t)row, "modelName", nullptr, hashes, 4);
   for (uint32_t i = 0; i < names && i < 4u; ++i) {
@@ -2162,14 +2209,14 @@ static void pack_note_light_sirens(int32_t row, const PackVarArrays* before,
     const int siren_id = siren < after->siren_count && pack_readable(siren_item, 1)
                              ? *(const volatile uint8_t*)siren_item
                              : -1;
-    const int mapped = siren_id >= 0 && map_ok ? ((const volatile uint8_t*)kSirenIdMap)[siren_id]
-                                               : -1;
+    const int mapped =
+        siren_id >= 0 && map_ok ? ((const volatile uint8_t*)kSirenIdMap)[siren_id] : -1;
     pack_world_note("pack data %d model 0x%08x lights idx=%u id=%d sirens idx=%u id=%d %s",
                     (int)row, (unsigned)hashes[i], (unsigned)light, light_id, (unsigned)siren,
                     siren_id,
-                    !siren          ? "no sirens"
-                    : siren_id < 0  ? "UNRESOLVED: do not switch this car's siren on"
-                    : !map_ok       ? "ok (map unchecked)"
+                    !siren                 ? "no sirens"
+                    : siren_id < 0         ? "UNRESOLVED: do not switch this car's siren on"
+                    : !map_ok              ? "ok (map unchecked)"
                     : mapped == (int)siren ? "ok"
                                            : "MISMATCH: the siren id maps to another index");
   }
@@ -2203,7 +2250,7 @@ static void pack_note_wheels(int32_t row, const PackWheelArrays* before,
 // Parse the queued data row (defect B): call the parser pump on the main thread, as the game's
 // changeset loop does after each data-file action, but only when the parser holds exactly our
 // request and its read completed with the full size. Retried by the operator until ready.
-static uint32_t pump_pack_data() {
+uint32_t pump_pack_data() {
   typedef void (*PumpFn)(uintptr_t);
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_PUMP_PACK_DATA;
   if (g_pack_pending_row < 0) return unavailable(action, "no pack data row is queued");
@@ -2259,8 +2306,8 @@ static uint32_t pump_pack_data() {
   pack_vehicle_model_store(&store_after, &store_capacity);
   char message[GTAV_FEATURE_MESSAGE_LEN];
   snprintf(message, sizeof(message),
-           "pack data %d parsed handling %u->%u vehicles %u->%u archetypes_free %u->%u",
-           (int)row, (unsigned)handling_before, (unsigned)*(const volatile uint16_t*)kHandlingCount,
+           "pack data %d parsed handling %u->%u vehicles %u->%u archetypes_free %u->%u", (int)row,
+           (unsigned)handling_before, (unsigned)*(const volatile uint16_t*)kHandlingCount,
            (unsigned)store_before, (unsigned)store_after, (unsigned)free_before,
            (unsigned)*(const volatile uint32_t*)kArchetypePoolFree);
   gtav_status_event(GTAV_MENU_EVENT_NATIVE_SHELL, message);
@@ -2307,7 +2354,7 @@ static uint32_t pump_pack_data() {
   return ok(action, message);
 }
 #else
-static uint32_t pump_pack_data() {
+uint32_t pump_pack_data() {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_PUMP_PACK_DATA, "vehicle data is synchronous on PS4");
 }
 #endif
@@ -2317,7 +2364,7 @@ static uint32_t pump_pack_data() {
 // at full strength, or clear it when it is the one applied. Main thread (run_gated_action), the
 // lane of the Screen Effect cycler. Success is read back from the index SET_TIMECYCLE_MODIFIER
 // stores (what GET_TIMECYCLE_MODIFIER_INDEX returns) and logged to the klog.
-static uint32_t apply_pack_timecycle(uint32_t param) {
+uint32_t apply_pack_timecycle(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_APPLY_PACK_TIMECYCLE;
   if (!g_n.set_timecycle_modifier || !g_n.clear_timecycle_modifier)
     return unavailable(action, "missing timecycle natives");
@@ -2325,7 +2372,7 @@ static uint32_t apply_pack_timecycle(uint32_t param) {
   if (__atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE))
     for (int i = 0; i < g_pack.spawn_count && !name; ++i)
       if (g_pack.spawns[i].kind == GTAV_CUSTOM_PACK_SPAWN_TIMECYCLE &&
-          pack_joaat(g_pack.spawns[i].model) == param)
+          gtav_joaat(g_pack.spawns[i].model) == param)
         name = g_pack.spawns[i].model;
   if (!name) return unavailable(action, "not a screen effect of the loaded packs");
   PackTcState s;
@@ -2346,8 +2393,7 @@ static uint32_t apply_pack_timecycle(uint32_t param) {
     invoke_void(g_n.clear_timecycle_modifier);
   } else {
     invoke_void(g_n.set_timecycle_modifier, name);
-    if (g_n.set_timecycle_modifier_strength)
-      invoke_void(g_n.set_timecycle_modifier_strength, 1.0f);
+    if (g_n.set_timecycle_modifier_strength) invoke_void(g_n.set_timecycle_modifier_strength, 1.0f);
   }
   const int32_t after = *(const volatile int32_t*)kTcCurrentIndex;
   snprintf(line, sizeof(line), "GTAVMenu pack tc %s %s 0x%08x index=%d mods=%u current %d->%d",
@@ -2405,7 +2451,7 @@ static int pack_ptfx_slot(const char* asset, PackPtfxSlot* out) {
   const uintptr_t flags = *(const volatile uintptr_t*)(kPtfxStore + PACK_STORE_FLAGS_OFFSET);
   if (!bucket_count || !pack_readable(buckets, (size_t)bucket_count * 4u) || !defs || !flags)
     return -1;
-  const uint32_t hash = pack_joaat(asset);
+  const uint32_t hash = gtav_joaat(asset);
   uint32_t node = *(const volatile uint32_t*)(buckets + (uintptr_t)(hash % bucket_count) * 4u);
   for (uint32_t steps = 0; node != UINT32_MAX && steps < 4096u; ++steps) {
     const uintptr_t at = nodes + (uintptr_t)node * 12u;
@@ -2437,7 +2483,7 @@ static int pack_ptfx_row(uint32_t param, char* asset, char* effect) {
     const char* model = g_pack.spawns[i].model;
     const char* colon = strchr(model, ':');
     if (g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_PTFX || !colon ||
-        pack_joaat(model) != param)
+        gtav_joaat(model) != param)
       continue;
     snprintf(asset, GTAV_CUSTOM_PACK_NAME_MAX, "%.*s", (int)(colon - model), model);
     snprintf(effect, GTAV_CUSTOM_PACK_NAME_MAX, "%s", colon + 1);
@@ -2452,7 +2498,7 @@ static void pack_ptfx_report() {
   for (int i = 0; i < g_pack.spawn_count; ++i) {
     if (g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_PTFX) continue;
     char asset[GTAV_CUSTOM_PACK_NAME_MAX], effect[GTAV_CUSTOM_PACK_NAME_MAX];
-    if (!pack_ptfx_row(pack_joaat(g_pack.spawns[i].model), asset, effect)) continue;
+    if (!pack_ptfx_row(gtav_joaat(g_pack.spawns[i].model), asset, effect)) continue;
     PackPtfxSlot s;
     const int readable = pack_ptfx_slot(asset, &s) == 0;
     char line[192];
@@ -2469,7 +2515,7 @@ static void pack_ptfx_report() {
 // at the player's feet. Natives: the Fireworks job's (REQUEST_NAMED_PTFX_ASSET,
 // HAS_NAMED_PTFX_ASSET_LOADED, USE_PARTICLE_FX_ASSET, SET_PARTICLE_FX_NON_LOOPED_COLOUR,
 // START_PARTICLE_FX_NON_LOOPED_AT_COORD); START_NETWORKED_* is not in the reviewed table.
-static uint32_t play_pack_ptfx(uint32_t param) {
+uint32_t play_pack_ptfx(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_PLAY_PACK_PTFX;
   static time_t deadline = 0;
   static time_t started_at = 0;
@@ -2545,7 +2591,7 @@ static uint32_t play_pack_ptfx(uint32_t param) {
 #else
 static uint32_t g_pack_tc_applied;
 
-static uint32_t apply_pack_timecycle(uint32_t param) {
+uint32_t apply_pack_timecycle(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_APPLY_PACK_TIMECYCLE;
   if (!g_n.set_timecycle_modifier || !g_n.clear_timecycle_modifier)
     return unavailable(action, "missing timecycle natives");
@@ -2553,7 +2599,7 @@ static uint32_t apply_pack_timecycle(uint32_t param) {
   if (__atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE))
     for (int i = 0; i < g_pack.spawn_count && !name; ++i)
       if (g_pack.spawns[i].kind == GTAV_CUSTOM_PACK_SPAWN_TIMECYCLE &&
-          pack_joaat(g_pack.spawns[i].model) == param)
+          gtav_joaat(g_pack.spawns[i].model) == param)
         name = g_pack.spawns[i].model;
   if (!name) return unavailable(action, "not a screen effect of the loaded packs");
   const int clear = g_pack_tc_applied == param;
@@ -2577,7 +2623,7 @@ static int pack_ptfx_row(uint32_t param, char* asset, char* effect) {
     const char* model = g_pack.spawns[i].model;
     const char* colon = strchr(model, ':');
     if (g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_PTFX || !colon ||
-        pack_joaat(model) != param)
+        gtav_joaat(model) != param)
       continue;
     snprintf(asset, GTAV_CUSTOM_PACK_NAME_MAX, "%.*s", (int)(colon - model), model);
     snprintf(effect, GTAV_CUSTOM_PACK_NAME_MAX, "%s", colon + 1);
@@ -2586,7 +2632,7 @@ static int pack_ptfx_row(uint32_t param, char* asset, char* effect) {
   return 0;
 }
 
-static uint32_t play_pack_ptfx(uint32_t param) {
+uint32_t play_pack_ptfx(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_PLAY_PACK_PTFX;
   static time_t deadline = 0;
   static uint32_t pending = 0;
@@ -2639,12 +2685,12 @@ static int pack_component_row(uint32_t param, uint32_t* weapon, uint32_t* compon
     const char* model = g_pack.spawns[i].model;
     const char* colon = strchr(model, ':');
     if (g_pack.spawns[i].kind != GTAV_CUSTOM_PACK_SPAWN_COMPONENT || !colon ||
-        pack_joaat(model) != param)
+        gtav_joaat(model) != param)
       continue;
     char name[GTAV_CUSTOM_PACK_NAME_MAX];
     snprintf(name, sizeof(name), "%.*s", (int)(colon - model), model);
-    *weapon = pack_joaat(name);
-    *component = pack_joaat(colon + 1);
+    *weapon = gtav_joaat(name);
+    *component = gtav_joaat(colon + 1);
     return 1;
   }
   return 0;
@@ -2654,11 +2700,11 @@ static int pack_component_row(uint32_t param, uint32_t* weapon, uint32_t* compon
 // and equip the weapon unless it is the current one, then toggle the component with the Weapons >
 // Attachments natives. The engine attaches a component only when the weapon's AttachPoints list
 // it, so has=0 after a give means the weapon refused it (or the component name is unknown).
-static uint32_t toggle_pack_component(uint32_t param) {
+uint32_t toggle_pack_component(uint32_t param) {
   const uint32_t action = GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_COMPONENT;
   if (!g_n.give_weapon_component_to_ped || !g_n.remove_weapon_component_from_ped ||
-      !g_n.has_ped_got_weapon_component || !g_n.give_weapon_to_ped ||
-      !g_n.get_current_ped_weapon || !g_n.player_ped_id)
+      !g_n.has_ped_got_weapon_component || !g_n.give_weapon_to_ped || !g_n.get_current_ped_weapon ||
+      !g_n.player_ped_id)
     return unavailable(action, "missing weapon component natives");
   uint32_t weapon = 0, component = 0;
   if (!pack_component_row(param, &weapon, &component))
@@ -2700,22 +2746,22 @@ static uint32_t toggle_pack_component(uint32_t param) {
 // (HumanNameHash) and the components its AttachPoints list (gtav_custom_pack_weapon_meta). Its
 // wheel slot is the parsed CWeaponInfo's WheelSlot (info +0x58, the field the wicon gate reads).
 
-static const char kWheelSlotNames[kWheelSlots][10] = {
+extern const char kWheelSlotNames[kWheelSlots][10] = {
     "Pistol", "SMG", "Rifle", "Sniper", "Melee", "Shotgun", "Heavy", "Throwable",
 };
 
 // Spawn row of pack weapon `weapon` (the joaat of its name), or -1.
-static int pack_weapon_spawn(uint32_t weapon) {
+int pack_weapon_spawn(uint32_t weapon) {
   if (!weapon || !__atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE)) return -1;
   for (int i = 0; i < g_pack.spawn_count; ++i)
     if (g_pack.spawns[i].kind == GTAV_CUSTOM_PACK_SPAWN_WEAPON &&
-        pack_joaat(g_pack.spawns[i].model) == weapon)
+        gtav_joaat(g_pack.spawns[i].model) == weapon)
       return i;
   return -1;
 }
 
 // Live WheelSlot (0..7) of any loaded weapon, or -1.
-static int pack_weapon_wheel_slot(uint32_t weapon) {
+int pack_weapon_wheel_slot(uint32_t weapon) {
   uintptr_t info = 0;
   if (pack_weapon_known(weapon, &info) != 1 || !pack_readable(info + 0x58, 4)) return -1;
   const uint32_t slot = *(const volatile uint32_t*)(info + 0x58);
@@ -2727,7 +2773,7 @@ static int pack_weapon_wheel_slot(uint32_t weapon) {
 static GtavCustomPackWeaponMeta g_pack_wmeta;
 static uint32_t g_pack_wmeta_weapon;
 static int pack_weapon_meta(int spawn) {
-  const uint32_t weapon = pack_joaat(g_pack.spawns[spawn].model);
+  const uint32_t weapon = gtav_joaat(g_pack.spawns[spawn].model);
   if (weapon == g_pack_wmeta_weapon) return 1;
   g_pack_wmeta_weapon = 0;
   for (int r = 0; r < g_pack.data_count; ++r) {
@@ -2752,10 +2798,10 @@ static const char* pack_weapon_label(int spawn) {
   if (!g_pack_weapon_label[spawn]) {
     if (!pack_weapon_meta(spawn)) return nullptr;
     g_pack_weapon_label[spawn] = 1;
-    const uint32_t key = g_pack_wmeta.human_name[0] ? pack_joaat(g_pack_wmeta.human_name) : 0;
+    const uint32_t key = g_pack_wmeta.human_name[0] ? gtav_joaat(g_pack_wmeta.human_name) : 0;
     for (int i = 0; key && i < g_pack.label_count; ++i)
       if (g_pack.label_source[i] == g_pack.spawn_source[spawn] &&
-          pack_joaat(g_pack.label_keys[i]) == key && g_pack.label_texts[i][0]) {
+          gtav_joaat(g_pack.label_keys[i]) == key && g_pack.label_texts[i][0]) {
         g_pack_weapon_label[spawn] = (uint8_t)(i + 2);
         break;
       }
@@ -2768,24 +2814,24 @@ static const char* pack_weapon_label(int spawn) {
 // the text of the pack's `spawn component` row for it, else the part's kind), at most `max`;
 // *defaults gets a bit per default part (<Default value="true" />). Returns the count, or -1 when
 // `weapon` is not a loaded pack weapon. Worker thread only.
-static int pack_weapon_components(uint32_t weapon, uint32_t* hashes, char* labels, size_t stride,
-                                  int max, uint32_t* defaults) {
+int pack_weapon_components(uint32_t weapon, uint32_t* hashes, char* labels, size_t stride, int max,
+                           uint32_t* defaults) {
   const int spawn = pack_weapon_spawn(weapon);
   if (spawn < 0 || !pack_weapon_meta(spawn)) return -1;
   int n = 0;
-  for (int c = 0; c < g_pack_wmeta.component_count && c < GTAV_CUSTOM_PACK_WEAPON_COMPONENTS_MAX &&
-                  n < max;
+  for (int c = 0;
+       c < g_pack_wmeta.component_count && c < GTAV_CUSTOM_PACK_WEAPON_COMPONENTS_MAX && n < max;
        ++c) {
     const char* name = g_pack_wmeta.components[c];
     char key[2 * GTAV_CUSTOM_PACK_NAME_MAX];
     snprintf(key, sizeof(key), "%s:%s", g_pack.spawns[spawn].model, name);
-    const uint32_t row_hash = pack_joaat(key);
+    const uint32_t row_hash = gtav_joaat(key);
     const char* row = nullptr;
     for (int i = 0; i < g_pack.spawn_count && !row; ++i)
       if (g_pack.spawns[i].kind == GTAV_CUSTOM_PACK_SPAWN_COMPONENT &&
-          pack_joaat(g_pack.spawns[i].model) == row_hash)
+          gtav_joaat(g_pack.spawns[i].model) == row_hash)
         row = g_pack.spawns[i].text;
-    hashes[n] = pack_joaat(name);
+    hashes[n] = gtav_joaat(name);
     gtav_custom_pack_component_label(name, row, labels + (size_t)n * stride, stride);
     ++n;
   }
@@ -2795,18 +2841,18 @@ static int pack_weapon_components(uint32_t weapon, uint32_t* hashes, char* label
 }
 
 // The weapons the loaded packs add (their joaats), at most `max`. Returns the count.
-static int pack_weapon_hashes(uint32_t* out, int max) {
+int pack_weapon_hashes(uint32_t* out, int max) {
   int n = 0;
   if (!__atomic_load_n(&g_pack_parsed, __ATOMIC_ACQUIRE)) return 0;
   for (int i = 0; i < g_pack.spawn_count && n < max; ++i)
     if (g_pack.spawns[i].kind == GTAV_CUSTOM_PACK_SPAWN_WEAPON)
-      out[n++] = pack_joaat(g_pack.spawns[i].model);
+      out[n++] = gtav_joaat(g_pack.spawns[i].model);
   return n;
 }
 
 // 1 when pack weapon spawn row `spawn` has a `tints <weapon> none` row (its model reads no tint
 // palette: Weapon Tint skips the setter), else 0 (`palette`, or no row).
-static int pack_weapon_tint_none(int spawn) {
+int pack_weapon_tint_none(int spawn) {
   return spawn >= 0 && spawn < g_pack.spawn_count &&
          g_pack.spawn_tints[spawn] == GTAV_CUSTOM_PACK_TINTS_NONE;
 }
@@ -2837,18 +2883,32 @@ static const char* pack_weapon_footer(uint32_t weapon) {
   return text;
 }
 #else
-static uint32_t toggle_pack_component(uint32_t) {
+uint32_t toggle_pack_component(uint32_t) {
   return unavailable(GTAV_NATIVE_SHELL_ACTION_TOGGLE_PACK_COMPONENT,
                      "pack weapons are not supported on PS4");
 }
-static const char* pack_weapon_label(int) { return nullptr; }
-static int pack_weapon_spawn(uint32_t) { return -1; }
-static int pack_weapon_wheel_slot(uint32_t) { return -1; }
-static const char kWheelSlotNames[8][10] = {
+static const char* pack_weapon_label(int) {
+  return nullptr;
+}
+int pack_weapon_spawn(uint32_t) {
+  return -1;
+}
+int pack_weapon_wheel_slot(uint32_t) {
+  return -1;
+}
+extern const char kWheelSlotNames[8][10] = {
     "Pistol", "SMG", "Rifle", "Sniper", "Melee", "Shotgun", "Heavy", "Throwable",
 };
-static const char* pack_weapon_footer(uint32_t) { return ""; }
-static int pack_weapon_components(uint32_t, uint32_t*, char*, size_t, int, uint32_t*) { return -1; }
-static int pack_weapon_hashes(uint32_t*, int) { return 0; }
-static int pack_weapon_tint_none(int) { return 0; }
+static const char* pack_weapon_footer(uint32_t) {
+  return "";
+}
+int pack_weapon_components(uint32_t, uint32_t*, char*, size_t, int, uint32_t*) {
+  return -1;
+}
+int pack_weapon_hashes(uint32_t*, int) {
+  return 0;
+}
+int pack_weapon_tint_none(int) {
+  return 0;
+}
 #endif

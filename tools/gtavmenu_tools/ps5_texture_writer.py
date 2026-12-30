@@ -20,7 +20,7 @@ import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .asset_formats import AssetError, Limits, page_bytes
+from .asset_formats import AssetError, Limits, align_up, page_bytes
 from .asset_textures import GRAPHICS_BASE, SYSTEM_BASE, linear_mip_sizes
 from .hashes import joaat
 from .ps5_texture_reader import PS5_TEXTURE_FORMATS, parse_ps5_texture_dictionary
@@ -77,10 +77,6 @@ class Ps5TextureStorage:
     alignment_bytes: int
 
 
-def _align(size: int, alignment: int) -> int:
-    return (size + alignment - 1) & -alignment
-
-
 def _page_size(size: int) -> int:
     return max(_MIN_PAGE_BYTES, 1 << (size - 1).bit_length())
 
@@ -135,7 +131,7 @@ def _graphics_pages(rows: list[tuple[int, int]], page: int) -> tuple[list[int], 
         if size > page or alignment > page:
             raise AssetError("PS5 texture allocation exceeds the graphics page size")
         for index, cursor in enumerate(used):  # noqa: B007 (index is used after the loop)
-            at = _align(cursor, alignment)
+            at = align_up(cursor, alignment)
             if at + size <= page:
                 break
         else:
@@ -253,7 +249,7 @@ def plan_ps5_texture_dictionary(
     if graphics_page_bytes is None:
         end = 0
         for row in ordered:
-            offset = _align(end, row.alignment_bytes)
+            offset = align_up(end, row.alignment_bytes)
             graphics_at[row.name] = offset
             end = offset + row.storage_bytes
         graphics_pages = [_page_size(end)]
@@ -264,11 +260,11 @@ def plan_ps5_texture_dictionary(
         graphics_at = {row.name: offset for row, offset in zip(ordered, offsets, strict=True)}
     # ResourcePagesInfo: 16 bytes + one 8-byte record per page (one system page).
     keys_at = 64 + 16 + 8 * (1 + len(graphics_pages))
-    values_at = _align(keys_at + count * 4, 8)
+    values_at = align_up(keys_at + count * 4, 8)
     cursor = values_at + count * 8
     objects = {}
     for row in entries:
-        obj_at = _align(cursor, 16)
+        obj_at = align_up(cursor, 16)
         name_at = obj_at + 120
         objects[row.name] = (obj_at, name_at)
         cursor = name_at + len(row.name.encode("ascii")) + 1
